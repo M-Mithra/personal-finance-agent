@@ -31,6 +31,7 @@ from .errors import (
 )
 from .fake import FakeLLMClient
 from .ollama import OllamaLLMClient
+from .gemini import GeminiLLMClient
 from .tool_definitions import (
     DEFAULT_TOOL_DEFINITIONS,
     ToolArgumentSchema,
@@ -53,6 +54,7 @@ __all__ = [
     "ConversationTurn",
     "DEFAULT_TOOL_DEFINITIONS",
     "FakeLLMClient",
+    "GeminiLLMClient",
     "InvalidModelResponseError",
     "LLMClient",
     "LLMError",

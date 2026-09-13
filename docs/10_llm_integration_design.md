@@ -681,3 +681,43 @@ This document defines the architecture boundary between the deterministic agent 
 8. add comprehensive LLM/agent evaluation tests covering both final responses and trajectories (Section 21).
 
 These items are **not** implemented in this phase. The deterministic runtime remains the working system until the first LLM slice is designed, implemented, and evaluated against the boundaries and guardrails defined here. When implementation begins, concrete decisions (Section 26) should be recorded in the decision log (`docs/09_decisions_and_changes.md`), and this document should be updated to reflect the implemented reality.
+
+# 28. Gemini Provider Experiment
+
+The second provider experiment is implemented in
+`src/personal_finance_agent/llm/gemini.py` as `GeminiLLMClient`, using the
+official `google-genai` SDK and the `client.models.generate_content` API. The
+experimental default model is `gemini-3.7-flash`, and the provider-neutral
+identifier is `gemini:gemini-3.7-flash`. The adapter is injected directly into
+the existing `run_llm_loop()` and `EvaluationRunner`; no `Agent` or runtime
+architecture changes are required.
+
+Authentication uses the `GEMINI_API_KEY` environment variable, with an
+explicit constructor key available for controlled tests. Keys are not stored in
+the repository. Provider-specific timeout, generation, safety, and model
+configuration remain inside `GeminiLLMClient`; `LLMLoopConfig` is unchanged.
+
+The adapter maps `LLMRequest` into Gemini contents and configuration. The
+system instruction is sent through `GenerateContentConfig.system_instruction`.
+User and assistant conversation turns become Gemini user/model contents;
+system conversation turns are folded into the system instruction. Intent,
+observations, verification summaries, and state information are serialized in
+the current user context. Existing `ToolDefinition` values become Gemini
+`FunctionDeclaration` values without changing tool names, argument names, or
+requiredness. A Gemini `function_call` part becomes
+`ModelResponse.tool_call_request(name, arguments)`, while ordinary non-thought
+text parts become `ModelResponse.final_response(content)`.
+
+Gemini usage and model-version metadata are retained in `ModelMetadata`. SDK
+timeouts, transport failures, authentication/configuration failures, context
+overflow, service errors, and malformed responses are mapped to the existing
+provider-neutral LLM error hierarchy. The adapter never executes tools,
+accesses transactions, or bypasses runtime validation and verification.
+
+This is a controlled adapter experiment, not a live evaluation result. Unit
+tests use mocked SDK response objects and require no API key; one optional live
+integration test is skipped unless `GEMINI_API_KEY` is explicitly present. The
+current implementation is non-streaming, consumes the first Gemini candidate,
+and converts the first function call in that candidate into the single
+provider-neutral tool-call response supported by the existing interface. Full
+Gemini evaluation remains an explicit later operation.
