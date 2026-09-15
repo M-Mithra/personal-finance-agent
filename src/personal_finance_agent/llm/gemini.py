@@ -193,7 +193,7 @@ class GeminiLLMClient(LLMClient):
         if self._safety_settings:
             kwargs["safety_settings"] = list(self._safety_settings)
         kwargs["http_options"] = types.HttpOptions(
-            timeout=max(1, int(self._timeout))
+            timeout=max(1000, int(self._timeout * 1000))
         )
         return types.GenerateContentConfig(**kwargs)
 
