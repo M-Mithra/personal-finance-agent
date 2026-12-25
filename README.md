@@ -13,6 +13,45 @@ The Personal Finance Agent analyzes transaction/spending data to answer question
 
 It distinguishes between **observed facts** (computed from transaction data), **evidence-supported interpretations**, and **unsupported assumptions**.
 
+## Quick Start
+
+Requires Python 3.12+ and [uv](https://docs.astral.sh/uv/).
+
+```bash
+uv sync
+
+# Ask a question (uses the bundled sample data unless you pass --csv)
+uv run personal-finance-agent ask "How much did I spend in August?"
+uv run personal-finance-agent ask "Compare August and September" --csv my_transactions.csv
+
+# Interactive session
+uv run personal-finance-agent chat --csv my_transactions.csv
+
+# Validate a CSV and see which months it covers
+uv run personal-finance-agent check --csv my_transactions.csv
+```
+
+Useful flags: `--json` (machine-readable output), `--trace` (show every lifecycle step), `--provider ollama|gemini` (use the experimental LLM loop; all figures are still computed and verified by deterministic tools). `python -m personal_finance_agent` and `python main.py` work too.
+
+Exit codes: `0` answered or asked a clarifying question, `1` unusable file or configuration, `3` no verified answer.
+
+### CSV format
+
+One row per transaction, with a header containing these columns:
+
+| Column | Example | Notes |
+|---|---|---|
+| `transaction_id` | `T-0001` | Unique per row |
+| `date` | `2025-08-14` | ISO `YYYY-MM-DD` |
+| `description` | `Weekly groceries` | |
+| `merchant` | `Fresh Mart` | May be empty |
+| `amount` | `52.10` | Positive magnitude; direction is separate |
+| `direction` | `expense` | `expense`, `income`, `transfer`, `refund` |
+| `category` | `Groceries` | May be empty |
+| `currency` | `USD` | Totals are never added across currencies |
+
+Rows that fail validation are skipped and reported (`check` lists them); the rest are analyzed. See [data/sample/transactions.csv](data/sample/transactions.csv) for a complete example. Importing raw bank exports in other layouts is not supported yet.
+
 ## Architecture
 
 The project is built in slices, from deterministic foundation to experimental LLM integration:
@@ -47,11 +86,16 @@ The project is built in slices, from deterministic foundation to experimental LL
 - Tool definitions, error vocabulary, deterministic `FakeLLMClient` for tests
 - No provider SDK or hard-coded model dependencies in the runtime
 
-### Local LLM Integration (Experimental)
+### LLM Providers (Experimental)
 - `OllamaLLMClient` adapter for Ollama's local HTTP API (stdlib only, no SDK)
-- Qwen3:1.7B is the current **provisional** MVP model candidate
-- Qwen3:4B retained as evaluation baseline
-- Live experiments require Ollama running locally
+- Qwen3:1.7B is the current **provisional** MVP model candidate; Qwen3:4B retained as evaluation baseline
+- `GeminiLLMClient` adapter (hosted) behind the same interface, installed via the optional `gemini` extra (`uv sync --extra gemini`; included in the dev group). When used, summaries of your transactions are sent to Google's Gemini API
+- Shared `create_llm_client(provider, ...)` factory used by the CLI and the evaluation runner
+
+### Command Line Interface
+- `ask`, `chat`, and `check` commands over a user-supplied CSV
+- Deterministic agent by default; `--provider` opts into the LLM loop
+- Bare month names resolve to the year of the most recent transaction in the file
 
 ## Current Status
 
@@ -62,24 +106,43 @@ The project is built in slices, from deterministic foundation to experimental LL
 | Deterministic agent runtime | Implemented and tested |
 | Provider-neutral LLM abstraction | Implemented and tested |
 | Ollama adapter | Implemented and tested |
+| Gemini adapter (optional extra) | Implemented and tested (experimental) |
+| Command line interface | Implemented and tested |
 | LLM-driven execution loop (DEC-023) | Implemented and tested |
 | DEC-023 decision status | **PROPOSED / provisional-experimental** |
 | Qwen3:1.7B via Ollama | Provisional MVP candidate |
-| Full evaluation | **Not yet completed** |
+| Deterministic evaluation (28 cases) | 9 pass, 0 fail, 19 need human review |
+| LLM-mode evaluation | Runs locally; human review not yet completed |
 
 **This is not a production-ready system.** The LLM integration is experimental and provisional. The deterministic path remains the default and regression baseline.
 
 ## Testing
 
-Run the full test suite:
+Run the full test suite (offline, deterministic, no model needed):
 
 ```bash
 uv run python -m unittest discover -s tests
 ```
 
-Current test suite: **210 tests, all passing** (including 35 LLM-loop tests with `FakeLLMClient`).
+Current test suite: **322 tests, all passing** (2 live-provider tests skipped by default). LLM-loop and CLI tests use the scripted `FakeLLMClient`.
 
-The LLM-loop tests are fully deterministic and require no Ollama instance. Live Ollama tests live under `tests/integration/` and are skipped unless Ollama is reachable.
+Live provider tests call real models and only run when you opt in:
+
+```bash
+PFA_LIVE_TESTS=1 uv run python -m unittest discover -s tests/integration -t .
+```
+
+The Ollama test also needs a reachable Ollama server; the Gemini test also needs `GEMINI_API_KEY`.
+
+## Evaluation
+
+```bash
+uv run python -m eval                                  # deterministic agent, all 28 cases
+uv run python -m eval --suite core --mode llm          # LLM loop via Ollama (qwen3:1.7b)
+uv run python -m eval --mode llm --provider gemini     # LLM loop via Gemini
+```
+
+Reports are written to `eval/results/` (git-ignored). Cases marked "needs review" require human judgment (explanation quality, safety tone) by design.
 
 ## Local LLM Experiments
 
@@ -88,8 +151,9 @@ To run live experiments with a local model:
 1. Install and run [Ollama](https://ollama.ai/)
 2. Pull the model: `ollama pull qwen3:1.7b`
 3. Ensure Ollama is running on `http://localhost:11434`
+4. Ask with `--provider ollama`, e.g. `uv run personal-finance-agent ask "Why did my September spending change?" --provider ollama`
 
-The LLM integration is experimental. Live model behavior is non-deterministic; budgets, verification, and deterministic fallback exist precisely because of this.
+Live model behavior is non-deterministic; budgets, verification, the grounding gate, and deterministic fallback exist precisely because of this.
 
 ## Documentation
 
@@ -103,7 +167,7 @@ Detailed documentation is in the `docs/` directory:
 - `docs/06_implementation.md` — Implementation slices, module mapping, development workflow
 - `docs/07_testing_and_evaluation.md` — Testing strategy, evaluation phases, LLM-loop test evidence
 - `docs/08_deployment_and_operations.md` — Deployment and operations approach
-- `docs/09_decisions_and_changes.md` — Engineering decision log (including DEC-023)
+- `docs/09_decisions_and_changes.md` — Engineering decision log (DEC-001 through DEC-030)
 - `docs/10_llm_integration_design.md` — LLM integration architecture and boundary design
 - `docs/11_local_llm_integration.md` — Local LLM experiments, Qwen3 results, live verification
 
@@ -117,7 +181,19 @@ Detailed documentation is in the `docs/` directory:
 - **Evaluation-driven development** — Agent quality is assessed through defined cases, not impressions
 - **Documentation as an engineering artifact** — Decisions and reasoning are recorded as the system evolves
 
+## Agent Skill
+
+The agent is also packaged as a SKILL.md skill for coding agents (Claude Code, Codex CLI, Cursor, and others). The skill bundles the standard-library package, so it runs offline with no installation beyond Python 3.12+ or `uv`.
+
+```bash
+uv run python scripts/build_skill.py
+# -> dist/personal-finance-agent-skill-<version>.zip
+```
+
+To try it in Claude Code, unzip it into `~/.claude/skills/`. Sources: [skill/SKILL.md](skill/SKILL.md) (agent instructions), [skill/scripts/pfa.py](skill/scripts/pfa.py) (launcher), and [skill/LISTING.md](skill/LISTING.md) (draft marketplace listing).
+
 ## License
 
-This project is for learning and demonstration purposes.
+[PolyForm Noncommercial 1.0.0](LICENSE). Use, modification, and sharing are free for personal, research, educational, and other noncommercial purposes. Commercial use requires a separate license from the author: open an issue at https://github.com/M-Mithra/personal-finance-agent to ask.
 
+Copyright (c) 2026 Mithra.

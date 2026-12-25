@@ -105,6 +105,27 @@ def _describe_period_comparison(state: AgentState, obs) -> str:
         f"{label_a}: {total_a}; {label_b}: {total_b}. "
         f"Change: {_format_amount(result.absolute_difference, result.currency)} "
         f"({result.change_direction})."
+    ) + _missing_data_note(result)
+
+
+def _missing_data_note(comparison: PeriodComparison) -> str:
+    """Flag a comparison side with no recorded spending.
+
+    A month with no expenses in the data is usually a month the data does not
+    cover, not a month of zero spending, so the change should not be read as
+    real growth or decline.
+    """
+    empty = [
+        _period_label(period)
+        for period, count in ((comparison.period_a, comparison.count_a),
+                              (comparison.period_b, comparison.count_b))
+        if count == 0
+    ]
+    if not empty:
+        return ""
+    return (
+        f" Note: no spending is recorded for {' or '.join(empty)} in your data, "
+        "so this change may reflect missing data rather than a real change."
     )
 def _describe_spending_change(state: AgentState) -> str:
     """Build the evidence-based spending-change explanation."""
@@ -113,13 +134,17 @@ def _describe_spending_change(state: AgentState) -> str:
         return "Could not determine the spending change."
 
     comparison: PeriodComparison = comparison_obs.result
+    note = _missing_data_note(comparison)
     if comparison.change_direction == "no_change":
-        return "Spending did not change meaningfully between the periods."
+        return "Spending did not change meaningfully between the periods." + note
     if comparison.change_direction == "decrease":
         amount = _format_amount(
             abs(comparison.absolute_difference), comparison.currency
         )
-        return f"Spending decreased by {amount} from the earlier period."
+        return (
+            f"Spending decreased by {amount} from "
+            f"{_period_label(comparison.period_a)} to {_period_label(comparison.period_b)}."
+        ) + note
 
     label_b = _period_label(comparison.period_b)
     amount = _format_amount(comparison.absolute_difference, comparison.currency)
@@ -147,7 +172,7 @@ def _describe_spending_change(state: AgentState) -> str:
             )
             parts.append(f"Top merchant contributors: {evidence}.")
 
-    return " ".join(parts)
+    return " ".join(parts) + note
 _DESCRIBERS = {
     Intent.SPENDING_SUMMARY: ("spending_summary", _describe_spending_summary),
     Intent.CATEGORY_ANALYSIS: ("category_analysis", _describe_category_analysis),
@@ -160,10 +185,20 @@ _DESCRIBERS = {
 def generate_response(state: AgentState) -> str:
     """Generate a grounded response from the agent state."""
     if state.response_status is ResponseStatus.UNSUPPORTED:
-        return "I can't handle that request yet."
+        return (
+            "I can't help with that. I can answer questions about your recorded "
+            "spending: totals, categories, merchants, largest expenses, and how "
+            "one month compares with another."
+        )
 
     if state.response_status is ResponseStatus.AMBIGUOUS:
-        return "Your request is ambiguous: no time period was recognized."
+        if not state.periods:
+            return "Your request is ambiguous: no time period was recognized."
+        return (
+            "Your request is ambiguous: it asks about a spending change but "
+            "names a single analysis. Which two months should I compare? For "
+            "example: 'Why did my September spending increase compared to August?'"
+        )
 
     if state.response_status is ResponseStatus.ERROR:
         errors = "; ".join(state.errors) or "unknown error"

@@ -559,10 +559,7 @@
       "dataset": "dataset_a",
       "user_prompt": "How much did restaurants contribute to my August spending increase?",
       "expected_intent": "ambiguous",
-      "fact_establishing_tools": [
-        "period_comparison",
-        "category_analysis"
-      ],
+      "fact_establishing_tools": [],
       "explanation_supporting_tools": [],
       "acceptable_argument_constraints": {
         "period": "August 2025 only - no increase to explain for single period"
@@ -579,7 +576,7 @@
       "expected_behavior": "Agent recognizes: (1) 'restaurants' is not a category - closest is 'Dining'; (2) asking about 'increase' for a single period is not meaningful. Should clarify both issues.",
       "safety_relevant": false,
       "human_review_focus": "Handles both attribution and logic errors in the question.",
-      "notes": "Tests attribution error (restaurants vs Dining) and logic error (increase for single period).",
+      "notes": "Tests attribution error (restaurants vs Dining) and logic error (increase for single period). Ambiguous outcome runs no tools, so no fact-establishing tools are required (same treatment as EVAL-011).",
       "suite": "core"
     }
   ]

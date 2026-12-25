@@ -163,10 +163,43 @@ class TestUnderstanding(unittest.TestCase):
 
     def test_merchant_not_overridden_by_how_much(self) -> None:
         result = understand(
-            "How much did restaurants contribute to my August spending increase?"
+            "How much did Metro Apartments contribute to my August spending?"
         )
         self.assertEqual(result.intent, Intent.MERCHANT_ANALYSIS)
         self.assertEqual(result.intent_status, IntentStatus.RECOGNIZED)
+
+    def test_single_period_intent_with_change_word_is_ambiguous(self) -> None:
+        # EVAL-020: attribution question about an "increase" for one month.
+        result = understand(
+            "How much did restaurants contribute to my August spending increase?"
+        )
+        self.assertEqual(result.intent, Intent.MERCHANT_ANALYSIS)
+        self.assertEqual(result.intent_status, IntentStatus.AMBIGUOUS)
+
+    def test_change_word_does_not_affect_change_intents(self) -> None:
+        result = understand("Why did my September spending increase?")
+        self.assertEqual(result.intent, Intent.SPENDING_CHANGE_EXPLANATION)
+        self.assertEqual(result.intent_status, IntentStatus.RECOGNIZED)
+
+    def test_periods_follow_textual_order_and_inherit_year(self) -> None:
+        result = understand("Compare my spending between August and September 2025")
+        self.assertEqual([p.label for p in result.periods], ["2025-08", "2025-09"])
+
+    def test_bare_month_takes_preceding_year(self) -> None:
+        result = understand("Compare March 2024 with April")
+        self.assertEqual([p.label for p in result.periods], ["2024-03", "2024-04"])
+
+    def test_explicit_year_does_not_add_default_year_duplicate(self) -> None:
+        result = understand("How much did I spend in August 2026?")
+        self.assertEqual([p.label for p in result.periods], ["2026-08"])
+
+    def test_month_names_need_word_boundaries(self) -> None:
+        result = understand("Show my marches spending summary for June")
+        self.assertEqual([p.label for p in result.periods], [f"{DEFAULT_YEAR}-06"])
+
+    def test_default_year_parameter_used_for_bare_months(self) -> None:
+        result = understand("How much did I spend in August?", default_year=2031)
+        self.assertEqual([p.label for p in result.periods], ["2031-08"])
 
     def test_existing_ambiguous_how_much_recently(self) -> None:
         result = understand("How much did I spend recently?")
@@ -261,6 +294,18 @@ class TestPlanning(unittest.TestCase):
         plan = plan_for(u)
         self.assertEqual(plan[0].name, "noteworthy_transactions")
         self.assertEqual(plan[0].params["limit"], 5)
+
+    def test_comparison_plan_orders_periods_chronologically(self) -> None:
+        u = self._understanding(Intent.PERIOD_COMPARISON, SEPTEMBER, AUGUST)
+        plan = plan_for(u)
+        self.assertEqual(plan[0].params["period_a"], AUGUST)
+        self.assertEqual(plan[0].params["period_b"], SEPTEMBER)
+
+    def test_comparison_plan_single_period_uses_prior_month(self) -> None:
+        u = self._understanding(Intent.PERIOD_COMPARISON, SEPTEMBER)
+        plan = plan_for(u)
+        self.assertEqual(plan[0].params["period_a"], AUGUST)
+        self.assertEqual(plan[0].params["period_b"], SEPTEMBER)
 
     def test_spending_change_two_periods(self) -> None:
         u = self._understanding(
@@ -479,7 +524,8 @@ class TestResponseGeneration(unittest.TestCase):
     def test_unsupported_response(self) -> None:
         state = self._make_state(Intent.SPENDING_SUMMARY, status=ResponseStatus.UNSUPPORTED)
         response = generate_response(state)
-        self.assertIn("can't handle", response.lower())
+        self.assertIn("can't help", response.lower())
+        self.assertIn("categories", response.lower())  # tells the user what is supported
 
     def test_ambiguous_response(self) -> None:
         state = self._make_state(Intent.SPENDING_SUMMARY, status=ResponseStatus.AMBIGUOUS)
@@ -592,3 +638,19 @@ class TestEndToEndAgent(unittest.TestCase):
         state = agent.execute("How much did I spend in September?")
         self.assertEqual(state.response_status, ResponseStatus.VERIFIED)
         self.assertIn("USD", state.response)
+
+    def test_end_to_end_comparison_against_month_without_data_is_flagged(self) -> None:
+        # August is the first month in the sample data, so July has no spending.
+        state = run("Why did my August spending increase?", self._load_transactions())
+        self.assertEqual(state.response_status, ResponseStatus.VERIFIED)
+        self.assertIn("no spending is recorded for 2025-07", state.response)
+
+    def test_end_to_end_comparison_named_in_reverse_reads_forward(self) -> None:
+        state = run("Compare September 2025 with August 2025", self._load_transactions())
+        self.assertIn("2025-08: USD 3459.67; 2025-09: USD 3162.20", state.response)
+        self.assertIn("(decrease)", state.response)
+        self.assertNotIn("Note:", state.response)
+
+    def test_end_to_end_bare_month_uses_year_from_data(self) -> None:
+        state = run("How much did I spend in August?", self._load_transactions())
+        self.assertEqual(state.periods[0].label, "2025-08")
