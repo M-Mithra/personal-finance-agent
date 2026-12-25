@@ -1,0 +1,98 @@
+# 13. Web UI
+
+Status: implemented (DEC-033). Run it with `uv run personal-finance-agent serve --open`. Code: `web/` (React), `src/personal_finance_agent/web/` (server).
+
+## 1. Purpose
+
+A local web interface for using and testing the agent as a person would. Load your data, see a verified overview of each month, and ask questions, with the evidence behind every answer one click away. It reflects the project's core promise visually: every number is computed by deterministic code and independently re-verified, and the UI shows that proof instead of asking for trust.
+
+## 2. Running it
+
+```bash
+uv run personal-finance-agent serve --open            # sample data, opens the browser
+uv run personal-finance-agent serve --csv statement.pdf
+uv run personal-finance-agent serve --port 9000 --provider ollama
+```
+
+`serve` accepts the same data, statement and model options as `ask`. The server listens on `127.0.0.1:8765` by default.
+
+**Developing the UI:** run `serve`, then `cd web && npm run dev`. Vite serves the app with hot reload and proxies `/api` to the running server. `bash scripts/build_web.sh` rebuilds the production bundle into `src/personal_finance_agent/web/static/`. That bundle is committed, so end users don't need Node.js.
+
+## 3. Architecture
+
+```
+browser ── React app (static, built by Vite) ──fetch /api/*──▶ http.server (stdlib)
+                                                                 ├─ cli.load_transactions / statements import
+                                                                 ├─ web/overview.py → runtime tools + verify_for
+                                                                 └─ cli.answer → run() / run_llm_loop()
+```
+
+- **The server** (`web/server.py`) uses only the standard library (`ThreadingHTTPServer`). It holds one dataset in memory and reuses the existing layers:
+  - the CLI's loaders, so a CSV or a reconciled statement loads exactly as on the command line;
+  - the agent's `answer()`, so answers are identical to `ask`;
+  - the runtime tools and `verify_for`, so the dashboard carries the same verification trust labels as agent answers.
+- **The frontend** (`web/`) is React 18 + TypeScript + Vite. It has no UI framework and no chart library. Charts are hand-built SVG/HTML following the data-viz rules: a single validated series hue, at most 24px marks with 4px rounded data ends, hairline grids, tooltips on hover and keyboard focus, and a table view for every chart.
+
+### API
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/api/health` | Version and model providers, each with availability and a note (Ollama reachable? Gemini key and extra present?) |
+| GET | `/api/dataset` | What is loaded: source, kind, coverage, monthly spending, rejected rows, statement reconciliation report |
+| POST | `/api/dataset/sample` | Load the bundled sample data |
+| POST | `/api/dataset/upload` | Body = raw file bytes, `X-Filename` header, optional `?currency=&date_order=&year=&account_type=`. CSV or reconciled statement → 200 with the dataset; statement that doesn't reconcile → 422 with the full reconciliation report (the current dataset is kept) |
+| GET | `/api/overview?month=YYYY-MM` | Month total, change vs the previous month, categories, merchants, largest expenses, income; each block has its verification trust |
+| POST | `/api/ask` | `{"question", "provider": null\|"ollama"\|"gemini"}` → the agent's answer plus evidence summaries, verification, notes, trajectory, execution ID and duration |
+
+## 4. The interface
+
+- **Your data (left rail):**
+  - the source, its kind (Sample / CSV / Statement), the transaction count, date range and currency;
+  - for statements, a **receipt** printed like a till roll: opening balance, + money in, − money out, = computed, printed closing, checks passed, and a *Reconciled* stamp;
+  - a drag-and-drop or file-picker upload, with statement options (currency, year, day/month order, account type) and a "stays on this computer" note.
+  - A statement that doesn't reconcile is refused with the first failing checks, which name the page and line, and the previous data stays loaded.
+- **Overview (centre):**
+  - month tabs;
+  - one hero figure (spent this month, with the change vs the previous month; spending up is shown as unfavourable);
+  - four stat tiles;
+  - spending by month (selected month in the series hue, others muted; click a bar to switch month);
+  - categories as horizontal bars with share in the tooltip;
+  - top merchants and the largest expenses.
+  - Every block shows a **Verified** chip (icon + label, never colour alone) from independent re-verification. Data without categories gets an explanation, not an empty chart.
+- **Ask (right):**
+  - a choice of Deterministic, Ollama or Gemini. Unavailable providers are disabled, with the reason, and the Gemini note says data leaves the machine;
+  - suggested questions built from the months in the data.
+  - Answers show their monetary figures highlighted as computed values, a status badge, and a **proof trail** (Understood → Planned → Computed · n → Verified · n/n → Answered).
+  - **Show the work** reveals the evidence from each tool with its trust, any notes or errors, the full lifecycle trace, and the run ID.
+- **Theme:** system, light or dark (toggle in the top bar, remembered per browser). Dark mode uses its own palette steps, not an inversion.
+- **Links:** `?q=` asks a question on load, `?month=YYYY-MM` opens a month, and `?theme=light|dark` sets the theme (used by the screenshot script and handy for sharing a view).
+- **Responsive:** three columns on wide screens, two below 1280px (Ask moves below), one below 860px. Checked at 1440px, 500px, and 390px phone emulation.
+
+## 5. Security and privacy
+
+- **Local by default:** binds to `127.0.0.1`. `--host` with another address prints a warning, because there is no authentication.
+- **DNS rebinding:** requests whose `Host` header isn't this server get 403.
+- **Cross-site requests:** POSTs with a foreign `Origin` get 403, so a website open in the browser can't load files into the agent or ask questions.
+- **Uploads:** at most 20 MB, and only `.csv`, `.pdf` or `.txt`. They are written to a private temporary file just long enough to parse, then deleted, and error messages never reveal the temporary path.
+- **No persistence:** the dataset lives in server memory only. The browser stores only the theme choice.
+- **No external requests:** no web fonts, CDNs or analytics. The UI uses system fonts and inline SVG icons.
+- **Static files:** only files inside the built app directory are served. Path traversal falls back to the app's index page.
+
+## 6. Tests and scripts
+
+- `tests/test_web.py` (24 tests) covers:
+  - every endpoint, including the deterministic and LLM-provider ask paths and an unavailable provider;
+  - CSV, reconciled and broken statement uploads, statement options, size, type and empty-file limits, and temp-file deletion;
+  - Host and Origin protections;
+  - that the committed build is complete (every asset referenced by `index.html` exists);
+  - the SPA fallback, path traversal, and the "not built" page;
+  - that overview categories reconcile to the month total.
+- `scripts/build_web.sh` builds the UI with `npm ci` and the pinned versions in `web/package-lock.json`.
+- `scripts/ui_screenshots.mjs` drives the real UI in the local Chrome through the DevTools protocol (Node's built-in WebSocket, no extra packages). It types a question, opens "Show the work", loads a reconciled statement in dark mode, uploads a broken statement through the file picker, and renders a 390px phone view, saving screenshots of each state.
+
+## 7. Limitations
+
+- **Single user, single dataset per server.** Opening the UI in two tabs shares the dataset.
+- **No conversation memory:** each question is independent, as in the CLI (follow-up questions are a roadmap item).
+- **No automated frontend tests:** UI behaviour is checked through the Python API tests, TypeScript strict typechecking, and the screenshot script, not a JS test runner.
+- **The committed build can drift from `web/` source** if someone edits the source without rebuilding. The tests catch a broken build (missing assets) but not a stale one.

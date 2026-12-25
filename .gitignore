@@ -12,3 +12,9 @@ wheels/
 # Local/tool-generated files
 .kilo/
 eval/results/
+
+# Web UI dependencies (the built app in src/personal_finance_agent/web/static/ is committed)
+web/node_modules/
+
+# macOS
+.DS_Store

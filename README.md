@@ -20,6 +20,9 @@ Requires Python 3.12+ and [uv](https://docs.astral.sh/uv/).
 ```bash
 uv sync
 
+# Open the web UI (local only; sample data unless you load your own)
+uv run personal-finance-agent serve --open
+
 # Ask a question (uses the bundled sample data unless you pass --csv)
 uv run personal-finance-agent ask "How much did I spend in August?"
 uv run personal-finance-agent ask "Compare August and September" --csv my_transactions.csv
@@ -38,6 +41,14 @@ uv run personal-finance-agent ask "How much did I spend in August?" --csv statem
 Useful flags: `--json` (machine-readable output), `--trace` (show every lifecycle step), `--provider ollama|gemini` (use the experimental LLM loop; all figures are still computed and verified by deterministic tools). `python -m personal_finance_agent` and `python main.py` work too.
 
 Exit codes: `0` answered or asked a clarifying question, `1` unusable file or configuration, `3` no verified answer.
+
+### Web UI
+
+`serve` opens a local web interface on `http://localhost:8765`. Load a CSV or PDF statement, see a verified overview of each month, and ask questions. Every answer shows its proof trail (understood → planned → computed → verified), and "Show the work" reveals the tool evidence and trace. Statements display their reconciliation as a printed receipt. It runs only on your computer: it binds to localhost, refuses cross-site requests, and makes no external requests.
+
+![Web UI: an answer with its proof trail and evidence](docs/images/ui-answer.png)
+
+The UI source is in [web/](web/) (React + TypeScript). The built app is committed, so Node.js is only needed to change it: `bash scripts/build_web.sh`. Details: [docs/13_web_ui.md](docs/13_web_ui.md).
 
 ### Logging and configuration
 
@@ -138,6 +149,7 @@ The project is built in slices, from deterministic foundation to experimental LL
 | Command line interface | Implemented and tested |
 | Observability, error categories, config (Milestone 7) | Implemented and tested |
 | PDF statement import with reconciliation | Implemented and tested on synthetic statements; not yet tried on real bank PDFs |
+| Local web UI (`serve`) | Implemented; API tested, UI checked by screenshots at desktop and phone sizes |
 | LLM-driven execution loop (DEC-023) | Implemented and tested |
 | DEC-023 decision status | **PROPOSED / provisional-experimental** |
 | Qwen3:1.7B via Ollama | Provisional MVP candidate |
@@ -154,7 +166,7 @@ Run the full test suite (offline, deterministic, no model needed):
 uv run python -m unittest discover -s tests
 ```
 
-Current test suite: **391 tests, all passing** (2 live-provider tests skipped by default). LLM-loop and CLI tests use the scripted `FakeLLMClient`.
+Current test suite: **415 tests, all passing** (2 live-provider tests skipped by default). LLM-loop and CLI tests use the scripted `FakeLLMClient`.
 
 Live provider tests call real models and only run when you opt in:
 
@@ -197,10 +209,11 @@ Detailed documentation is in the `docs/` directory:
 - `docs/06_implementation.md` — Implementation slices, module mapping, development workflow
 - `docs/07_testing_and_evaluation.md` — Testing strategy, evaluation phases, LLM-loop test evidence
 - `docs/08_deployment_and_operations.md` — Deployment and operations approach
-- `docs/09_decisions_and_changes.md` — Engineering decision log (DEC-001 through DEC-032)
+- `docs/09_decisions_and_changes.md` — Engineering decision log (DEC-001 through DEC-033)
 - `docs/10_llm_integration_design.md` — LLM integration architecture and boundary design
 - `docs/11_local_llm_integration.md` — Local LLM experiments, Qwen3 results, live verification
 - `docs/12_statement_import.md` — PDF statement import and self-reconciliation
+- `docs/13_web_ui.md` — local web UI: architecture, API, security
 - `scripts/README.md` — every script and what it does
 
 ## Project Philosophy
