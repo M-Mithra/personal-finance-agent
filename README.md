@@ -124,7 +124,7 @@ Run the full test suite (offline, deterministic, no model needed):
 uv run python -m unittest discover -s tests
 ```
 
-Current test suite: **317 tests, all passing** (2 live-provider tests skipped by default). LLM-loop and CLI tests use the scripted `FakeLLMClient`.
+Current test suite: **322 tests, all passing** (2 live-provider tests skipped by default). LLM-loop and CLI tests use the scripted `FakeLLMClient`.
 
 Live provider tests call real models and only run when you opt in:
 
@@ -167,7 +167,7 @@ Detailed documentation is in the `docs/` directory:
 - `docs/06_implementation.md` — Implementation slices, module mapping, development workflow
 - `docs/07_testing_and_evaluation.md` — Testing strategy, evaluation phases, LLM-loop test evidence
 - `docs/08_deployment_and_operations.md` — Deployment and operations approach
-- `docs/09_decisions_and_changes.md` — Engineering decision log (DEC-001 through DEC-028)
+- `docs/09_decisions_and_changes.md` — Engineering decision log (DEC-001 through DEC-030)
 - `docs/10_llm_integration_design.md` — LLM integration architecture and boundary design
 - `docs/11_local_llm_integration.md` — Local LLM experiments, Qwen3 results, live verification
 
@@ -181,7 +181,19 @@ Detailed documentation is in the `docs/` directory:
 - **Evaluation-driven development** — Agent quality is assessed through defined cases, not impressions
 - **Documentation as an engineering artifact** — Decisions and reasoning are recorded as the system evolves
 
+## Agent Skill
+
+The agent is also packaged as a SKILL.md skill for coding agents (Claude Code, Codex CLI, Cursor, and others). The skill bundles the standard-library package, so it runs offline with no installation beyond Python 3.12+ or `uv`.
+
+```bash
+uv run python scripts/build_skill.py
+# -> dist/personal-finance-agent-skill-<version>.zip
+```
+
+To try it in Claude Code, unzip it into `~/.claude/skills/`. Sources: [skill/SKILL.md](skill/SKILL.md) (agent instructions), [skill/scripts/pfa.py](skill/scripts/pfa.py) (launcher), and [skill/LISTING.md](skill/LISTING.md) (draft marketplace listing).
+
 ## License
 
-This project is for learning and demonstration purposes.
+[PolyForm Noncommercial 1.0.0](LICENSE). Use, modification, and sharing are free for personal, research, educational, and other noncommercial purposes. Commercial use requires a separate license from the author: open an issue at https://github.com/M-Mithra/personal-finance-agent to ask.
 
+Copyright (c) 2026 Mithra.

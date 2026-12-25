@@ -368,6 +368,30 @@ Each decision record should contain:
 - **Consequences:** Deterministic evaluation (Dataset A, 28 cases): 9 pass, 0 fail, 19 need human review (was 8 / 4 / 16). The remaining reviews are by design (safety tone, explanation quality, edge-case handling).
 - **Related Documentation:** `docs/07_testing_and_evaluation.md`, `src/personal_finance_agent/runtime/understanding.py`, `src/personal_finance_agent/runtime/planning.py`, `eval/runner.py`
 
+### DEC-029 - Source-Available Noncommercial License
+
+- **Date:** 2026-12-26
+- **Area:** Scope / Distribution
+- **Status:** DECIDED
+- **Decision:** License the project under PolyForm Noncommercial 1.0.0 (official text, unmodified, with a `Required Notice:` copyright line), declared in `pyproject.toml` as the SPDX expression `PolyForm-Noncommercial-1.0.0`. Commercial use requires a separate license from the author.
+- **Context / Problem:** The public repository had no license (all rights reserved by default, so nobody could legally use it), and the author intends to monetize the agent as a paid skill.
+- **Alternatives Considered:** MIT or Apache-2.0 (maximum reach, but anyone could legally resell the code, leaving a paid listing to sell only convenience); proprietary with a private repository (strongest control, but loses public visibility).
+- **Rationale:** Keeps the code public and free for personal use, learning, and research, while reserving commercial rights so paid distribution and commercial licensing remain with the author.
+- **Consequences:** The project is source-available, not OSI "open source". Third-party contributions would need an agreement allowing commercial relicensing, which is not yet in place. Commits published before this decision carried no license grant.
+- **Related Documentation:** `LICENSE`, `README.md`
+
+### DEC-030 - Distribution as a Bundled Agent Skill
+
+- **Date:** 2026-12-26
+- **Area:** Distribution / User Interface
+- **Status:** DECIDED (first packaging; marketplace listing pending)
+- **Decision:** Distribute the agent as a SKILL.md skill built by `scripts/build_skill.py` from `skill/` (instructions and launcher) plus a copy of `src/personal_finance_agent`, the sample data, and `LICENSE`. The launcher (`scripts/pfa.py`) runs the bundled CLI (DEC-027) with Python 3.12+ or `uv`, and needs no installation or network access. `SKILL.md` instructs the host agent to: run `check` before answering; report only figures present in the tool's JSON output; relay clarifications rather than choose an interpretation; convert bank exports into a new file with explicit direction mapping and transfer handling, confirmed with the user; and keep data local (Gemini only on explicit request).
+- **Context / Problem:** A marketplace (Agensi) invited listing the project as a skill. Buyers' agents need a self-contained, private way to run it.
+- **Alternatives Considered:** Installing from GitHub at runtime (needs network and a public repo); relying on a marketplace's hosted tools (sends personal financial data to a third party, contrary to the local-first design).
+- **Rationale:** The deterministic core is stdlib-only, so bundling is small (~270 KB unpacked) and keeps the verification guarantees intact inside the buyer's agent. The host agent adds what the CLI lacks, namely flexible bank-export conversion, under explicit rules.
+- **Consequences:** The skill zip must be rebuilt for each release; `tests/test_skill_bundle.py` builds it, unpacks it outside the repository, and runs it in isolated mode. Bank-export conversion quality depends on the host agent following `SKILL.md`; a deterministic importer remains future work.
+- **Related Documentation:** `skill/SKILL.md`, `skill/LISTING.md`, `scripts/build_skill.py`, `README.md`
+
 ## 5. Decisions by Engineering Area
 
 | Area | Current Status |
@@ -426,6 +450,7 @@ No superseded decisions yet.
 | 2026-12-26 | Fixed reversed period order in comparisons (EVAL-008 reported a decrease as an increase), year handling for bare months, and word-boundary month matching; single-period questions about a change now ask for clarification; comparisons flag months with no recorded spending; evaluation scorer corrections. Deterministic eval: 9 pass / 0 fail / 19 review. | Wrong user-visible answer and scorer/case inconsistencies. | DEC-028 |
 | 2026-12-26 | `google-genai` moved to the optional `gemini` extra; Gemini unit tests updated for millisecond timeouts; live provider tests gated behind `PFA_LIVE_TESTS=1`; previously committed `eval/results/` files untracked (the directory was already ignored). | Keep the core stdlib-only and the default test run offline and deterministic. | DEC-026 |
 | 2026-12-26 | User-facing CLI added (`personal-finance-agent ask/chat/check`, `--json`, `--trace`, `--provider`); `main.py` delegates to it; eval CLI uses the shared provider factory. | First way to run the agent on a user's own data. | DEC-027 |
+| 2026-12-26 | Licensed under PolyForm Noncommercial 1.0.0; agent packaged as a bundled SKILL.md skill (`scripts/build_skill.py`, `skill/`), with a draft marketplace listing and standalone bundle tests. | Enable monetized distribution while keeping the code public for noncommercial use. | DEC-029, DEC-030 |
 
 ## 8. Future Decision Areas
 
