@@ -74,6 +74,20 @@ class TestSkillBundle(unittest.TestCase):
         self.assertIn("(decrease)", payload["response"])
         self.assertIn(str(self.skill), payload["data"]["path"])
 
+    def test_imports_pdf_statement_offline(self) -> None:
+        result = self._run("import", str(self.skill / "data" / "sample" / "statement.pdf"), "--json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(json.loads(result.stdout)["reconciled"])
+        broken = self._run("import", str(self.skill / "data" / "sample" / "statement_broken.pdf"))
+        self.assertEqual(broken.returncode, 3)
+        self.assertIn("41.20 is probably missing", broken.stdout)
+
+    def test_third_party_notice_bundled(self) -> None:
+        notice = (self.skill / "THIRD_PARTY_NOTICES.md").read_text()
+        self.assertIn("pypdf", notice)
+        self.assertIn("BSD-3-Clause", notice)
+        self.assertTrue((self.skill / "lib" / "pypdf" / "__init__.py").is_file())
+
     def test_runs_on_user_csv(self) -> None:
         csv_path = self.out / "mine.csv"
         csv_path.write_text(

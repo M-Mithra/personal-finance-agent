@@ -825,7 +825,7 @@ Create stable fixtures, representative edge cases, agent trajectory records, and
 The MVP boundaries should support later evolution without requiring a complete rewrite:
 
 - **Persistent database:** The data-access boundary and canonical transaction model can later be backed by durable storage if multiple users, history, or volume justify it.
-- **Richer data ingestion:** Source-specific loaders can be added before canonical construction without changing analytical capabilities.
+- **Richer data ingestion:** Source-specific loaders can be added before canonical construction without changing analytical capabilities. *(Started: PDF/text statement import with balance reconciliation, `statements/`, DEC-032, docs/12.)*
 - **External APIs:** External sources can be introduced behind controlled data-access and privacy boundaries if requirements approve them.
 - **Containerization:** The modular application can later be packaged for another runtime without changing the logical agent or analytical contracts.
 - **Hosted deployment:** The request boundary, observability, configuration, and security responsibilities provide future points for operational design.

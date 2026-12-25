@@ -1,0 +1,369 @@
+"""Parse statement text lines into rows, balances, and printed totals.
+
+Works on plain text lines (one per printed line, with page numbers), so it is
+independent of how the text was extracted. Parsing is deliberately literal:
+it records what is printed and leaves every interpretation (which way money
+moved, which date order applies) to :mod:`.reconcile`, where it can be
+checked against the statement's own balances.
+
+Recognized layout, per line:
+
+* **Transaction row:** starts with a date, ends with one to three amounts
+  (amount, optional second amount column, optional running balance).
+* **Balance line:** "Opening/Previous/Beginning balance", "Balance brought
+  forward", "Closing/Ending/New balance", followed by an amount.
+* **Printed total:** "Total debits/withdrawals/money out/charges" or
+  "Total credits/deposits/money in/payments", followed by an amount.
+* **Column header:** a line naming Date, a description column, and amount
+  columns; used to tell a "money out" amount from a "money in" amount.
+* **Continuation:** an amount-less line directly under a row extends its
+  description.
+
+Amounts must have two decimal places (``1,234.56``, ``-12.00``, ``12.00-``,
+``(12.00)``, ``12.00 CR``). Comma-decimal formats (``1.234,56``) are not
+supported.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+from decimal import Decimal
+
+__all__ = [
+    "BalanceMark",
+    "DateToken",
+    "Line",
+    "Money",
+    "ParsedStatement",
+    "PrintedTotal",
+    "RawRow",
+    "StatementError",
+    "parse_lines",
+]
+
+MONTHS = {name[:3]: number for number, name in enumerate(
+    ("january", "february", "march", "april", "may", "june", "july",
+     "august", "september", "october", "november", "december"), 1)}
+
+
+class StatementError(ValueError):
+    """The statement cannot be read reliably; the message says why."""
+
+
+@dataclass(frozen=True, slots=True)
+class Line:
+    page: int
+    number: int  # 1-based line number within the page
+    text: str
+
+
+@dataclass(frozen=True, slots=True)
+class Money:
+    """A printed amount: magnitude plus any sign marker it carried."""
+
+    value: Decimal              # absolute value
+    marker: str | None          # "minus" (-, trailing -, parentheses), "cr", "dr", or None
+    start: int                  # character span in the line (for column matching)
+    end: int
+
+
+@dataclass(frozen=True, slots=True)
+class DateToken:
+    """A printed date before the day/month order and year are settled."""
+
+    kind: str                   # "iso", "numeric", "text_dmy", "text_mdy", "text_dm", "text_md"
+    a: int                      # numeric: first number; text: day
+    b: int                      # numeric: second number; text: month
+    year: int | None
+    text: str
+
+
+@dataclass(slots=True)
+class RawRow:
+    page: int
+    line: int
+    date: DateToken
+    description: str
+    amounts: list[Money]        # amount column(s), balance excluded
+    balance: Money | None
+
+
+@dataclass(frozen=True, slots=True)
+class BalanceMark:
+    kind: str                   # "opening", "checkpoint" (brought forward), "closing"
+    money: Money
+    page: int
+    line: int
+
+
+@dataclass(frozen=True, slots=True)
+class PrintedTotal:
+    kind: str                   # "out" or "in"
+    money: Money
+    page: int
+    line: int
+
+
+@dataclass(slots=True)
+class ParsedStatement:
+    rows: list[RawRow] = field(default_factory=list)
+    balances: list[BalanceMark] = field(default_factory=list)
+    totals: list[PrintedTotal] = field(default_factory=list)
+    currency: str | None = None
+    account_type: str = "bank"  # "bank" or "card"
+    year_hint: int | None = None
+    columns: dict[str, int] = field(default_factory=dict)  # "out"/"in"/"balance" -> right edge
+    has_balance_column: bool = False
+
+
+# --- amounts -----------------------------------------------------------------
+
+_MONEY_TOKEN = re.compile(
+    r"(?P<lead>[-(])?(?P<sym>[$€£₹])?(?P<lead2>-)?"
+    r"(?P<num>\d{1,3}(?:,\d{3})+\.\d{2}|\d+\.\d{2})"
+    r"(?P<trail>-|\)|CR|DR)?",
+    re.IGNORECASE,
+)
+_CRDR = {"cr", "dr"}
+
+
+def _money_from_token(text: str, start: int, end: int) -> Money | None:
+    match = _MONEY_TOKEN.fullmatch(text)
+    if not match:
+        return None
+    lead = match.group("lead") or match.group("lead2")
+    trail = (match.group("trail") or "").lower()
+    if lead == "(" and trail != ")" or trail == ")" and lead != "(":
+        return None  # unbalanced parenthesis: not an amount
+    marker = None
+    if lead or trail in {"-", ")"}:
+        marker = "minus"
+    elif trail in _CRDR:
+        marker = trail
+    return Money(Decimal(match.group("num").replace(",", "")), marker, start, end)
+
+
+def trailing_amounts(text: str) -> tuple[list[Money], int]:
+    """Amount tokens at the end of ``text`` and where the first one starts.
+
+    Walks whitespace-separated tokens from the right; a standalone CR/DR
+    token is attached to the amount before it.
+    """
+    tokens = [(m.group(), m.start(), m.end()) for m in re.finditer(r"\S+", text)]
+    found: list[Money] = []
+    pending_marker: tuple[str, int] | None = None
+    first_start = len(text)
+    index = len(tokens) - 1
+    while index >= 0:
+        token, start, end = tokens[index]
+        if token.lower() in _CRDR and pending_marker is None:
+            pending_marker = (token.lower(), end)
+            index -= 1
+            continue
+        money = _money_from_token(token, start, end)
+        if money is None:
+            break
+        if pending_marker is not None:
+            if money.marker is not None:
+                break
+            money = Money(money.value, pending_marker[0], start, pending_marker[1])
+            pending_marker = None
+        found.append(money)
+        first_start = start
+        index -= 1
+    if pending_marker is not None and not found:
+        return [], len(text)
+    found.reverse()
+    return found, first_start
+
+
+# --- dates -------------------------------------------------------------------
+
+_MONTH_WORD = r"(?P<mon>[A-Za-z]{3,9})\.?"
+_DATE_PATTERNS = (
+    ("iso", re.compile(r"(?P<y>\d{4})-(?P<a>\d{1,2})-(?P<b>\d{1,2})\b")),
+    ("numeric", re.compile(r"(?P<a>\d{1,2})[/.-](?P<b>\d{1,2})[/.-](?P<y>\d{4}|\d{2})\b")),
+    ("text_dmy", re.compile(r"(?P<d>\d{1,2})[ -]" + _MONTH_WORD + r",?[ -](?P<y>\d{4})\b")),
+    ("text_mdy", re.compile(_MONTH_WORD + r" (?P<d>\d{1,2}),? (?P<y>\d{4})\b")),
+    ("text_dm", re.compile(r"(?P<d>\d{1,2})[ -]" + _MONTH_WORD + r"(?=\s|$)")),
+    ("text_md", re.compile(_MONTH_WORD + r" (?P<d>\d{1,2})\b")),
+)
+
+
+def leading_date(text: str) -> tuple[DateToken, int] | None:
+    """A date at the start of ``text`` and the offset just after it."""
+    for kind, pattern in _DATE_PATTERNS:
+        match = pattern.match(text)
+        if not match:
+            continue
+        groups = match.groupdict()
+        year = groups.get("y")
+        year_value = None if year is None else (int(year) + 2000 if len(year) == 2 else int(year))
+        if kind == "iso":  # YYYY-MM-DD: groups a=month, b=day; store day first
+            token = DateToken(kind, int(groups["b"]), int(groups["a"]), year_value, match.group())
+        elif kind == "numeric":
+            token = DateToken(kind, int(groups["a"]), int(groups["b"]), year_value, match.group())
+        else:
+            month = MONTHS.get(groups["mon"][:3].lower())
+            if month is None:
+                continue
+            token = DateToken(kind, int(groups["d"]), month, year_value, match.group())
+        return token, match.end()
+    return None
+
+
+# --- line classification -----------------------------------------------------
+
+_OPENING = re.compile(
+    r"\b(opening|beginning|previous|starting|start)\s+balance\b|\bbalance\s+(brought\s+forward|b/f|forward)\b|\bbrought\s+forward\b",
+    re.IGNORECASE,
+)
+# "Carried forward" at a page bottom is a running subtotal, not the closing.
+_CARRIED = re.compile(r"\bcarried\s+forward\b|\bc/f\b", re.IGNORECASE)
+_CLOSING = re.compile(r"\b(closing|ending|new|final)\s+balance\b", re.IGNORECASE)
+_TOTAL_OUT = re.compile(
+    r"\btotal\s+(debits?|withdrawals?|money\s+out|paid\s+out|payments\s+out|charges|purchases|spending)\b",
+    re.IGNORECASE,
+)
+_TOTAL_IN = re.compile(
+    r"\btotal\s+(credits?|deposits?|money\s+in|paid\s+in|payments\s+and\s+credits|receipts)\b",
+    re.IGNORECASE,
+)
+_OUT_HEADER = re.compile(r"\b(debits?|withdrawals?|money\s+out|paid\s+out|charges?|out)\b", re.IGNORECASE)
+_IN_HEADER = re.compile(r"\b(credits?|deposits?|money\s+in|paid\s+in|payments?|in)\b", re.IGNORECASE)
+_BALANCE_HEADER = re.compile(r"\bbalance\b", re.IGNORECASE)
+_CARD_HINTS = re.compile(
+    r"\b(credit\s+card|card\s+statement|minimum\s+payment|credit\s+limit|payment\s+due)\b",
+    re.IGNORECASE,
+)
+_CURRENCY_LINE = re.compile(r"\bcurrency\b\W*(?P<code>[A-Z]{3})\b", re.IGNORECASE)
+_PAGE_FOOTER = re.compile(r"^\s*page\s+\d+(\s+of\s+\d+)?\s*$", re.IGNORECASE)
+_YEAR = re.compile(r"\b(19|20)\d{2}\b")
+_SYMBOL_CURRENCY = {"€": "EUR", "£": "GBP", "₹": "INR"}
+
+
+def _is_header(text: str) -> bool:
+    lowered = text.lower()
+    return ("date" in lowered and ("description" in lowered or "details" in lowered
+                                   or "transaction" in lowered or "particulars" in lowered)
+            and (_BALANCE_HEADER.search(text) or _OUT_HEADER.search(text) or "amount" in lowered))
+
+
+def _header_columns(text: str) -> dict[str, int]:
+    """Right edges of the money-out / money-in / balance column labels."""
+    columns: dict[str, int] = {}
+    for key, pattern in (("out", _OUT_HEADER), ("in", _IN_HEADER), ("balance", _BALANCE_HEADER)):
+        matches = list(pattern.finditer(text))
+        if matches:
+            columns[key] = matches[-1].end()
+    return columns
+
+
+def parse_lines(lines: list[Line]) -> ParsedStatement:
+    """Classify every line; see the module docstring for the rules."""
+    statement = ParsedStatement()
+    last_row: RawRow | None = None
+    last_row_position: tuple[int, int] | None = None
+    seen_opening = False
+
+    for line in lines:
+        text = line.text.rstrip()
+        stripped = text.strip()
+        if not stripped or _PAGE_FOOTER.match(stripped):
+            continue
+
+        if statement.year_hint is None and not statement.rows:
+            years = [int(m.group()) for m in _YEAR.finditer(stripped)]
+            if years:
+                statement.year_hint = min(years)
+        if _CARD_HINTS.search(stripped):
+            statement.account_type = "card"
+        currency = _CURRENCY_LINE.search(stripped)
+        if currency and statement.currency is None:
+            statement.currency = currency.group("code").upper()
+
+        if _is_header(text):
+            statement.columns = _header_columns(text) or statement.columns
+            last_row = None
+            continue
+
+        amounts, money_start = trailing_amounts(text)
+        label = text[:money_start]
+
+        # Balance lines may start with a date; the label decides, not the date.
+        balance_kind = None
+        if amounts and _CLOSING.search(label):
+            balance_kind = "closing"
+        elif amounts and _CARRIED.search(label):
+            balance_kind = "checkpoint"
+        elif amounts and _OPENING.search(label):
+            balance_kind = "checkpoint" if seen_opening else "opening"
+            seen_opening = True
+        if balance_kind is not None:
+            statement.balances.append(BalanceMark(balance_kind, amounts[-1], line.page, line.number))
+            last_row = None
+            continue
+        if amounts and _TOTAL_OUT.search(label):
+            statement.totals.append(PrintedTotal("out", amounts[-1], line.page, line.number))
+            last_row = None
+            continue
+        if amounts and _TOTAL_IN.search(label):
+            statement.totals.append(PrintedTotal("in", amounts[-1], line.page, line.number))
+            last_row = None
+            continue
+
+        offset = len(text) - len(text.lstrip())
+        dated = leading_date(text[offset:])
+        if dated and amounts:
+            token, date_end = dated
+            rest = text[offset + date_end:money_start]
+            second = leading_date(rest.lstrip())  # optional posting date column
+            if second:
+                rest = rest.lstrip()[second[1]:]
+            row = RawRow(line.page, line.number, token, " ".join(rest.split()), amounts, None)
+            statement.rows.append(row)
+            if statement.currency is None:
+                symbol = next((s for s in _SYMBOL_CURRENCY if s in text), None)
+                if symbol:
+                    statement.currency = _SYMBOL_CURRENCY[symbol]
+            last_row, last_row_position = row, (line.page, line.number)
+            continue
+
+        if (last_row is not None and not amounts and dated is None
+                and last_row_position == (line.page, line.number - 1)
+                and len(stripped) <= 80):
+            last_row.description = f"{last_row.description} {' '.join(stripped.split())}".strip()
+            last_row_position = (line.page, line.number)
+            continue
+        last_row = None
+
+    _split_balance_column(statement)
+    return statement
+
+
+def _split_balance_column(statement: ParsedStatement) -> None:
+    """Decide whether the last amount on rows is a running balance.
+
+    Yes when the header has a Balance column, or when most rows carry two or
+    more amounts. Rows with a single amount then have no printed balance
+    (common when a bank prints one balance per day).
+    """
+    rows = statement.rows
+    if not rows:
+        return
+    multi = sum(1 for row in rows if len(row.amounts) >= 2)
+    statement.has_balance_column = "balance" in statement.columns or multi >= max(1, len(rows) // 2)
+    if not statement.has_balance_column:
+        return
+    balance_edge = statement.columns.get("balance")
+    for row in rows:
+        if len(row.amounts) >= 2:
+            row.balance = row.amounts.pop()
+        elif balance_edge is not None and len(row.amounts) == 1:
+            # A lone amount that sits under the Balance label is a balance-only
+            # line (e.g. a daily balance); otherwise it is the amount.
+            money = row.amounts[0]
+            others = [edge for key, edge in statement.columns.items() if key != "balance"]
+            if others and abs(money.end - balance_edge) < min(abs(money.end - e) for e in others):
+                row.balance = row.amounts.pop()
