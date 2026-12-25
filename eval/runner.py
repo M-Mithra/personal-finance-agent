@@ -298,7 +298,9 @@ def evaluate_case(case: dict[str, Any], state: AgentState, mode: ExecutionMode, 
                       state.response, status, dimensions, failed, list(state.errors) + list(state.assumptions),
                       trajectory, list(state.completed_actions), {"elapsed_seconds": elapsed,
                       "tool_calls": state.tool_calls_used, "llm_steps": state.llm_steps_used,
-                      "response_status": state.response_status.value, "model_identifier": state.model_identifier}), reviews
+                      "response_status": state.response_status.value, "model_identifier": state.model_identifier,
+                      "execution_id": state.execution_id,
+                      "error_categories": sorted({r.category.value for r in state.error_records})}), reviews
 
 
 class EvaluationRunner:

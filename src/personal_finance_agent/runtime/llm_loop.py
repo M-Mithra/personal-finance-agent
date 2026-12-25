@@ -53,6 +53,7 @@ from .checks import verify_for
 from .planning import plan_for
 from .state import (
     AgentState,
+    ErrorCategory,
     Intent,
     IntentStatus,
     Observation,
@@ -62,6 +63,7 @@ from .state import (
 )
 from .tools import ToolError, execute_tool, TOOLS
 from .understanding import default_year_for, understand
+from ..observability import track_execution
 
 if TYPE_CHECKING:  # pragma: no cover
     pass
@@ -1011,7 +1013,26 @@ def run_llm_loop(
         config = LLMLoopConfig()
 
     state = AgentState(request=request)
-    state.model_identifier = llm_client.model_identifier
+    state.model_identifier = getattr(llm_client, "model_identifier", None) or type(llm_client).__name__
+    loop_config = {
+        "max_model_steps": config.max_model_steps,
+        "max_tool_calls": config.max_tool_calls,
+        "max_consecutive_repeats": config.max_consecutive_repeats,
+        "retry_invalid": config.retry_invalid,
+    }
+    with track_execution(state, "llm", config={"model": state.model_identifier, **loop_config}):
+        _run_llm_lifecycle(state, request, transactions, llm_client, config)
+    return state
+
+
+def _run_llm_lifecycle(
+    state: AgentState,
+    request: str,
+    transactions: Sequence[Transaction],
+    llm_client: LLMClient,
+    config: LLMLoopConfig,
+) -> AgentState:
+    """The bounded LLM loop body; mutates and returns ``state``."""
 
     # --- Stage 1: understanding ----------------------------------------------
     understanding = understand(request, default_year_for(transactions))
@@ -1054,8 +1075,9 @@ def run_llm_loop(
 
     if not state.plan:
         state.response_status = ResponseStatus.INCOMPLETE
-        state.errors.append(
-            "planner produced no actions for a recognized intent"
+        state.add_error(
+            ErrorCategory.AGENT_EXECUTION,
+            "planner produced no actions for a recognized intent",
         )
         state.record(TrajectoryStage.RESPOND, "respond: empty plan")
         state.termination_reason = LLMTerminationReason.RESPONSE_COMPLETE.value
@@ -1155,7 +1177,7 @@ def run_llm_loop(
                     TrajectoryStage.ERROR,
                     f"invalid model output (consecutive {consecutive_invalid}): {exc}",
                 )
-                state.errors.append(f"invalid model output: {exc}")
+                state.add_error(ErrorCategory.MODEL, f"invalid model output: {exc}")
                 if consecutive_invalid > config.retry_invalid:
                     state.termination_reason = LLMTerminationReason.MAX_RETRIES_INVALID.value
                     state.response_status = ResponseStatus.ERROR
@@ -1201,7 +1223,7 @@ def run_llm_loop(
                     TrajectoryStage.ERROR,
                     f"model error: {type(exc).__name__}: {exc}",
                 )
-                state.errors.append(f"model error: {exc}")
+                state.add_error(ErrorCategory.MODEL, f"model error: {exc}")
                 state.response = _deterministic_response_from_state(state)
                 return state
 
@@ -1224,7 +1246,7 @@ def run_llm_loop(
                     TrajectoryStage.ERROR,
                     f"invalid model output (consecutive {consecutive_invalid}): {exc}",
                 )
-                state.errors.append(f"invalid model output: {exc}")
+                state.add_error(ErrorCategory.MODEL, f"invalid model output: {exc}")
 
                 if consecutive_invalid > config.retry_invalid:
                     state.termination_reason = LLMTerminationReason.MAX_RETRIES_INVALID.value
@@ -1275,7 +1297,7 @@ def run_llm_loop(
                     TrajectoryStage.ERROR,
                     f"invalid tool call (consecutive {consecutive_invalid}): {last_invalid_reason}",
                 )
-                state.errors.append(last_invalid_reason)
+                state.add_error(ErrorCategory.MODEL, last_invalid_reason)
                 if consecutive_invalid > config.retry_invalid:
                     state.termination_reason = LLMTerminationReason.MAX_RETRIES_INVALID.value
                     state.response_status = ResponseStatus.ERROR
@@ -1307,7 +1329,8 @@ def run_llm_loop(
                     TrajectoryStage.ERROR,
                     f"repeated tool call '{tool_name}' {repeated_calls[repeat_key]} times",
                 )
-                state.errors.append(
+                state.add_error(
+                    ErrorCategory.AGENT_EXECUTION,
                     f"repeated tool call '{tool_name}' "
                     f"{repeated_calls[repeat_key]} times consecutively"
                 )
@@ -1336,7 +1359,7 @@ def run_llm_loop(
                         error=str(exc),
                     )
                 )
-                state.errors.append(f"{tool_name}: {exc}")
+                state.add_error(ErrorCategory.TOOL, f"{tool_name}: {exc}", tool_name)
                 # Still record observation summary for model context.
                 observation_summaries.append(
                     summarise_observation_for_llm(
@@ -1449,7 +1472,7 @@ def run_llm_loop(
                         error=str(exc),
                     )
                 )
-                state.errors.append(f"{action.name}: {exc}")
+                state.add_error(ErrorCategory.TOOL, f"{action.name}: {exc}", action.name)
                 observation_summaries.append(
                     summarise_observation_for_llm(state.observations[-1])
                 )
@@ -1507,7 +1530,7 @@ def run_llm_loop(
                     TrajectoryStage.ERROR,
                     f"invalid final response (consecutive {consecutive_invalid}): empty content",
                 )
-                state.errors.append(last_invalid_reason)
+                state.add_error(ErrorCategory.MODEL, last_invalid_reason)
                 if consecutive_invalid > config.retry_invalid:
                     state.termination_reason = LLMTerminationReason.MAX_RETRIES_INVALID.value
                     state.response_status = ResponseStatus.ERROR
@@ -1528,7 +1551,7 @@ def run_llm_loop(
                     TrajectoryStage.ERROR,
                     f"grounding gate failed: {gate_result.note}",
                 )
-                state.errors.append(f"grounding gate failed: {gate_result.note}")
+                state.add_error(ErrorCategory.VERIFICATION, f"grounding gate failed: {gate_result.note}")
                 state.response = _deterministic_response_from_state(state)
                 return state
 

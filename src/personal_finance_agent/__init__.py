@@ -1,21 +1,15 @@
-"""Personal Finance Agent - deterministic analytical foundation.
+"""Personal Finance Agent: grounded, verified answers about transaction data.
 
-This package implements the first deterministic foundation of the Personal
-Finance Agent described in ``docs/06_implementation.md`` (Milestones 1-2 and the
-verification portions of Milestone 5). It deliberately contains no LLM, agent
-runtime, database, or external integration.
+Layers (see README.md and docs/):
 
-Pipeline:
+    data.py -> validation.py -> normalization.py   CSV to canonical transactions
+    analytics.py, verification.py                  deterministic tools + checks
+    runtime/                                       agent lifecycle and LLM loop
+    llm/                                           provider-neutral LLM boundary
+    observability.py, config.py                    events, logging, settings
+    cli.py                                         user-facing commands
 
-    CSV source data
-      -> load (data.py)
-      -> validate (validation.py)
-      -> normalize (normalization.py)
-      -> canonical transactions (models.py)
-      -> analytical capabilities (analytics.py)
-      -> verification (verification.py)
-
-Only the Python standard library is used.
+The core uses only the Python standard library; provider SDKs are extras.
 """
 
 from .models import (

@@ -35,6 +35,19 @@ Useful flags: `--json` (machine-readable output), `--trace` (show every lifecycl
 
 Exit codes: `0` answered or asked a clarifying question, `1` unusable file or configuration, `3` no verified answer.
 
+### Logging and configuration
+
+Every run gets an execution id. Logging is off by default:
+
+```bash
+uv run personal-finance-agent ask "How much did I spend in August?" -v                    # events to stderr
+uv run personal-finance-agent ask "How much did I spend in August?" --log-file run.jsonl  # JSON lines
+```
+
+Events cover each lifecycle stage plus an `execution_completed` summary (status, tools, verification results, error categories, duration). Your question is logged as `[request]` unless `PFA_LOG_REQUEST_TEXT=true`; answers, transactions, and API keys are never logged.
+
+Settings can also come from environment variables (flags win): `PFA_CSV`, `PFA_PROVIDER`, `PFA_MODEL`, `PFA_OLLAMA_URL`, `PFA_TIMEOUT`, `PFA_MAX_MODEL_STEPS`, `PFA_MAX_TOOL_CALLS`, `PFA_LOG_LEVEL`, `PFA_LOG_FORMAT` (`text`/`json`), `PFA_LOG_FILE`, `PFA_LOG_REQUEST_TEXT`. See [config.py](src/personal_finance_agent/config.py).
+
 ### CSV format
 
 One row per transaction, with a header containing these columns:
@@ -108,6 +121,7 @@ The project is built in slices, from deterministic foundation to experimental LL
 | Ollama adapter | Implemented and tested |
 | Gemini adapter (optional extra) | Implemented and tested (experimental) |
 | Command line interface | Implemented and tested |
+| Observability, error categories, config (Milestone 7) | Implemented and tested |
 | LLM-driven execution loop (DEC-023) | Implemented and tested |
 | DEC-023 decision status | **PROPOSED / provisional-experimental** |
 | Qwen3:1.7B via Ollama | Provisional MVP candidate |
@@ -124,7 +138,7 @@ Run the full test suite (offline, deterministic, no model needed):
 uv run python -m unittest discover -s tests
 ```
 
-Current test suite: **322 tests, all passing** (2 live-provider tests skipped by default). LLM-loop and CLI tests use the scripted `FakeLLMClient`.
+Current test suite: **355 tests, all passing** (2 live-provider tests skipped by default). LLM-loop and CLI tests use the scripted `FakeLLMClient`.
 
 Live provider tests call real models and only run when you opt in:
 
@@ -167,7 +181,7 @@ Detailed documentation is in the `docs/` directory:
 - `docs/06_implementation.md` — Implementation slices, module mapping, development workflow
 - `docs/07_testing_and_evaluation.md` — Testing strategy, evaluation phases, LLM-loop test evidence
 - `docs/08_deployment_and_operations.md` — Deployment and operations approach
-- `docs/09_decisions_and_changes.md` — Engineering decision log (DEC-001 through DEC-030)
+- `docs/09_decisions_and_changes.md` — Engineering decision log (DEC-001 through DEC-031)
 - `docs/10_llm_integration_design.md` — LLM integration architecture and boundary design
 - `docs/11_local_llm_integration.md` — Local LLM experiments, Qwen3 results, live verification
 

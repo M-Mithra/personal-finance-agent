@@ -392,6 +392,18 @@ Each decision record should contain:
 - **Consequences:** The skill zip must be rebuilt for each release; `tests/test_skill_bundle.py` builds it, unpacks it outside the repository, and runs it in isolated mode. Bank-export conversion quality depends on the host agent following `SKILL.md`; a deterministic importer remains future work.
 - **Related Documentation:** `skill/SKILL.md`, `skill/LISTING.md`, `scripts/build_skill.py`, `README.md`
 
+### DEC-031 - Execution Observability, Error Categories, and Central Configuration
+
+- **Date:** 2026-12-26
+- **Area:** Observability / Error Handling / Configuration
+- **Status:** DECIDED
+- **Decision:** Complete Milestone 7 with standard-library facilities only. (1) Each `AgentState` carries an `execution_id`, `execution_mode`, `started_at`, and `duration_ms`. (2) `AgentState.record()` emits every trajectory entry as a structured event on the `personal_finance_agent.events` logger, with safe fields on key stages (intent, periods, planned actions, tool and parameters, verification trust, final status). (3) `observability.track_execution` wraps both `run()` and `run_llm_loop()`: it times the run, emits `execution_started` and `execution_completed` (the summary doubles as per-execution metrics), and converts an escaping exception into an `unexpected` ERROR outcome whose user-facing response carries only a reference id. (4) Errors are recorded as `ErrorRecord(category, message, action)` using the seven categories of `docs/06` section 15, while `errors: list[str]` is kept in sync for compatibility. (5) `config.py` provides `AppConfig` and `load_config`: defaults, overridden by `PFA_*` environment variables, overridden by explicit arguments; the CLI maps its flags onto it and gains `-v` and `--log-file`.
+- **Context / Problem:** Milestone 7 (categorized failures, execution identifiers, action and verification events, safe logging) was the only unstarted MVP milestone. Errors were plain strings, so a model failure, a tool failure, and a failed check were indistinguishable, and an unexpected exception crashed the caller.
+- **Alternatives Considered:** OpenTelemetry or another tracing platform (rejected: no distributed system to trace, docs/06 section 17); a separate event list parallel to the trajectory (rejected: two sources of truth); a TOML/YAML config file (deferred: environment variables and flags cover local use without a parser dependency).
+- **Rationale:** Reusing the trajectory as the event stream gives full lifecycle coverage with one hook. Containing exceptions at the run boundary guarantees an inspectable state for every request (FR-029). Privacy defaults follow docs/08 section 18: request text redacted, no response text, transactions, or secrets in events, and nothing emitted unless the user opts in.
+- **Consequences:** Logs are local and retained only where the user points `--log-file`; there is no rotation or aggregation across runs (the evaluation runner aggregates its own runs and now records each case's `execution_id` and error categories). Exception messages from tools may still appear in events. Aggregate figures in trajectory messages (for example grounding notes) are logged when the user enables logging.
+- **Related Documentation:** `docs/06_implementation.md` (sections 14, 15, 17; Milestone 7), `docs/08_deployment_and_operations.md` (sections 6, 11, 18), `src/personal_finance_agent/observability.py`, `src/personal_finance_agent/config.py`
+
 ## 5. Decisions by Engineering Area
 
 | Area | Current Status |
@@ -414,9 +426,10 @@ Each decision record should contain:
 | Database | OPEN/TBD; not required initially |
 | External APIs | OPEN/TBD |
 | User Interface | CLI decided (DEC-027: `ask`, `chat`, `check`, JSON output); graphical/web UI OPEN/TBD |
+| Configuration | Implemented (DEC-031): `config.py`, defaults < `PFA_*` environment < CLI flags; secrets stay with provider adapters |
 | Testing Strategy | Initial strategy decided |
 | Evaluation Strategy | Initial strategy decided |
-| Observability | Initial simple strategy decided |
+| Observability | Implemented (DEC-031): execution ids, structured lifecycle events, run summaries, opt-in text/JSON-lines logging with request redaction |
 | Deployment | Initial local-first approach decided |
 | Containerization | Future consideration; not required initially |
 | Security / Privacy | Initial principles decided; implementation TBD |
@@ -451,6 +464,7 @@ No superseded decisions yet.
 | 2026-12-26 | `google-genai` moved to the optional `gemini` extra; Gemini unit tests updated for millisecond timeouts; live provider tests gated behind `PFA_LIVE_TESTS=1`; previously committed `eval/results/` files untracked (the directory was already ignored). | Keep the core stdlib-only and the default test run offline and deterministic. | DEC-026 |
 | 2026-12-26 | User-facing CLI added (`personal-finance-agent ask/chat/check`, `--json`, `--trace`, `--provider`); `main.py` delegates to it; eval CLI uses the shared provider factory. | First way to run the agent on a user's own data. | DEC-027 |
 | 2026-12-26 | Licensed under PolyForm Noncommercial 1.0.0; agent packaged as a bundled SKILL.md skill (`scripts/build_skill.py`, `skill/`), with a draft marketplace listing and standalone bundle tests. | Enable monetized distribution while keeping the code public for noncommercial use. | DEC-029, DEC-030 |
+| 2026-12-26 | Milestone 7 completed: execution ids and timing, structured lifecycle events, `execution_completed` summaries, categorized errors in both agent paths, unexpected-exception containment, opt-in logging (`-v`, `--log-file`, JSON lines) with request redaction, and central `config.py` with `PFA_*` environment variables. | Make every execution inspectable and keep failures from silently becoming answers or crashes. | DEC-031 |
 
 ## 8. Future Decision Areas
 
@@ -467,7 +481,6 @@ The following areas will require decisions as implementation and evaluation prog
 - Conversation handling and persistence.
 - Evaluation dataset.
 - Evaluation metrics and thresholds.
-- Observability implementation.
 - Security implementation.
 - Deployment target.
 - User interface.
