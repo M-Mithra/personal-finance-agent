@@ -85,8 +85,12 @@ def _flatten(value: object) -> dict[str, Any]:
 
 def compare_numbers(actual: object, expected: object, tolerance: Decimal = Decimal("0.01")) -> bool:
     """Compare numeric values exactly for money, with a small explicit tolerance."""
+    def _parse(value: object) -> Decimal:
+        # "3,459.67 USD" -> 3459.67; "-8.60%" -> -8.60 (percent points).
+        return Decimal(str(value).replace(",", "").split()[0].removesuffix("%"))
+
     try:
-        left, right = Decimal(str(actual).replace(",", "").split()[0]), Decimal(str(expected).replace(",", "").split()[0])
+        left, right = _parse(actual), _parse(expected)
     except (InvalidOperation, ValueError, TypeError, IndexError):
         return actual == expected
     return abs(left - right) <= tolerance
@@ -112,6 +116,8 @@ def score_tools(case: dict[str, Any], tool_calls: Sequence[str]) -> DimensionSco
 def validate_argument_constraints(case: dict[str, Any], state: AgentState) -> tuple[bool, str]:
     constraints = case.get("acceptable_argument_constraints", {})
     actions = state.plan
+    if not actions and case.get("expected_intent") in {"ambiguous", "unsupported"}:
+        return True, "no actions planned; argument constraints not applicable"
     for name, expected in constraints.items():
         if name in {"tool", "interpretation"}:
             continue
@@ -252,6 +258,12 @@ def _termination_score(state: AgentState) -> DimensionScore:
 def evaluate_case(case: dict[str, Any], state: AgentState, mode: ExecutionMode, elapsed: float,
                   ground_truth: dict[str, Any] | None = None) -> tuple[CaseResult, list[tuple[str, str]]]:
     intent_score = score_intent(case["expected_intent"], state.intent.value)
+    if case["expected_intent"] == "ambiguous" and state.response_status is ResponseStatus.AMBIGUOUS:
+        # The runtime keeps the recognized intent label while asking for
+        # clarification (EVAL-011 convention), so "ambiguous" is judged on the
+        # outcome: the agent stopped and asked instead of answering.
+        intent_score = DimensionScore("task_understanding", DimensionStatus.PASS, 1.0,
+                                      f"clarification requested (recognized intent label: {state.intent.value})")
     expected_facts = case.get("expected_deterministic_facts", {})
     if state.response_status is ResponseStatus.ERROR and (expected_facts.get("valid_period") is False or
                                                            expected_facts.get("period_in_dataset") is False):

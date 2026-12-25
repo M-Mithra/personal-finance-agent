@@ -2,9 +2,9 @@
 
 This test requires a valid ``GEMINI_API_KEY`` environment variable and network
 access to the Gemini API. It is intentionally excluded from the deterministic
-unit-test path and only runs when the variable is present, e.g.::
+unit-test path and only runs when live tests are enabled and the key is present, e.g.::
 
-    GEMINI_API_KEY=... uv run python -m unittest discover -s tests/integration
+    PFA_LIVE_TESTS=1 GEMINI_API_KEY=... uv run python -m unittest discover -s tests/integration -t .
 
 Set ``GEMINI_MODEL`` to override the model under test.
 """
@@ -14,9 +14,12 @@ from __future__ import annotations
 import os
 import unittest
 
+from . import LIVE_TESTS_ENABLED, LIVE_TESTS_SKIP_REASON
+
 MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.7-flash")
 
 
+@unittest.skipUnless(LIVE_TESTS_ENABLED, LIVE_TESTS_SKIP_REASON)
 @unittest.skipUnless(os.environ.get("GEMINI_API_KEY"), "GEMINI_API_KEY not set")
 class TestLiveGeminiAdapter(unittest.TestCase):
     def test_live_final_response(self) -> None:

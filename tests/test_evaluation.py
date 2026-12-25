@@ -42,6 +42,8 @@ class EvaluationInfrastructureTests(unittest.TestCase):
 
     def test_numeric_comparison_and_serialization(self):
         self.assertTrue(compare_numbers("3459.670 USD", "3459.67 USD"))
+        self.assertTrue(compare_numbers("-8.60", "-8.60%"))
+        self.assertFalse(compare_numbers("8.60", "-8.60%"))
         report = EvaluationReport("run", ExecutionMode.DETERMINISTIC, [])
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "result.json"
@@ -91,12 +93,15 @@ class EvaluationInfrastructureTests(unittest.TestCase):
         self.assertEqual(report.metadata["suite"], "core")
         self.assertEqual(report.metadata["case_count"], 20)
 
-    def test_eval_008_preserves_production_period_order_mismatch(self):
+    def test_eval_008_compares_periods_in_chronological_order(self):
+        # Regression: "between August and September 2025" used to be planned as
+        # September -> August, reporting a decrease as an increase.
         runner = EvaluationRunner()
         case = next(case for case in runner.spec["cases"] if case["case_id"] == "EVAL-008")
         result, _ = runner.execute_case(case)
         self.assertEqual(result.actual_intent, "period_comparison")
-        self.assertTrue(any("period_a" in check for check in result.failed_checks))
+        self.assertEqual(result.failed_checks, [])
+        self.assertIn("(decrease)", result.response)
 
     def test_runner_executes_dataset_a_without_ollama(self):
         report = EvaluationRunner().run(suite="core")

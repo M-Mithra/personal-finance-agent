@@ -36,7 +36,7 @@ from .state import (
     VerificationRecord,
 )
 from .tools import ToolError, execute_tool
-from .understanding import understand
+from .understanding import default_year_for, understand
 
 if TYPE_CHECKING:
     from ..llm.client import LLMClient
@@ -118,7 +118,7 @@ def run(
 
     # 1. Understand.
     state.record(TrajectoryStage.UNDERSTAND, "understand request")
-    understanding = understand(request)
+    understanding = understand(request, default_year_for(transactions))
     state.intent = understanding.intent
     state.intent_status = understanding.intent_status
     state.intent_detail = understanding.detail

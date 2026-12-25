@@ -61,7 +61,7 @@ from .state import (
     VerificationRecord,
 )
 from .tools import ToolError, execute_tool, TOOLS
-from .understanding import understand
+from .understanding import default_year_for, understand
 
 if TYPE_CHECKING:  # pragma: no cover
     pass
@@ -1014,7 +1014,7 @@ def run_llm_loop(
     state.model_identifier = llm_client.model_identifier
 
     # --- Stage 1: understanding ----------------------------------------------
-    understanding = understand(request)
+    understanding = understand(request, default_year_for(transactions))
     state.intent = understanding.intent
     state.intent_status = understanding.intent_status
     state.intent_detail = understanding.detail

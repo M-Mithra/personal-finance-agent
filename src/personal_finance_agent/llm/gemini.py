@@ -135,7 +135,8 @@ class GeminiLLMClient(LLMClient):
         except ImportError as exc:
             raise ModelUnavailableError(
                 "The google-genai package is not installed. "
-                "Install the project dependencies with: uv sync"
+                "Install the Gemini extra with: uv sync --extra gemini "
+                "(or pip install 'personal-finance-agent[gemini]')"
             ) from exc
         self._genai = genai
 

@@ -1,14 +1,3 @@
-## 13. Evaluation runner boundary
-
-- **Date:** 2026-09-12
-- **Area:** Testing / Evaluation
-- **Status:** DECIDED
-- **Decision:** Keep evaluation loading, scoring, aggregation, result storage, and human-review classification in `eval/`; inspect only observable `AgentState` data and reuse the runtime monetary `grounding_gate` for the automated MVP grounding check.
-- **Context / Problem:** The finalized 28-case specification needs a reproducible baseline without changing DEC-023 or requiring a live model.
-- **Alternatives Considered:** Embedding benchmark logic in the runtime; using a second LLM judge; adding a database or external evaluation service.
-- **Rationale:** A standard-library harness is deterministic, traceable, and preserves the production architecture. Numeric checks use deterministic ground truth, while semantic claims remain reviewable.
-- **Consequences:** Deterministic and injected-LLM runs share result structures. Qualitative explanation, tone, and trajectory judgments remain human review. Reports include optional Git/timestamp traceability without making Git mandatory. Efficiency thresholds remain intentionally open. DEC-023 status is unchanged.
-- **Related Documentation:** `07_testing_and_evaluation.md`, `eval/runner.py`
 # Engineering Decision Log
 
 ## 1. Purpose
@@ -323,13 +312,61 @@ Each decision record should contain:
 
 - **Date:** 2026-09-11
 - **Area:** Testing / Evaluation
-- **Status:** PROPOSED (provisional — specification finalized, runner not yet built, no live evaluation performed)
+- **Status:** PROPOSED (provisional — specification finalized; runner built 2026-09-12, see DEC-025; LLM-mode runs performed locally, results not committed)
 - **Decision:** Finalize the evaluation specification into a machine-readable case set under `eval/`: `ground_truth.json` (deterministic ground truth), `datasets.json` (Dataset A baseline; Dataset B planned/deferred), `cases_core.json` (primary benchmark EVAL-001..020), `cases_robust.json` (robustness/edge EVAL-021..028), and a consolidated `cases.json` (28 cases). Adopt a two-suite structure — a primary core benchmark (20 cases) evaluated separately from a robustness/edge suite (8 cases) — so error-path stress tests do not distort the primary research score. Define a preliminary 10-dimension scoring rubric, a valid-trajectory definition (for multi-step cases, required fact-establishing coverage plus optional supporting coverage, not one exact sequence), automated vs. human evaluation boundaries, and an expected report structure (core score, robustness score, overall score, category-level scores). Keep DEC-023 PROPOSED/PROVISIONAL/EXPERIMENTAL.
 - **Context / Problem:** Earlier evaluation design (docs/07 sections 17-24) was purpose-setting and left the dataset, case set, metrics, and hierarchy TBD. A concrete, implementation-grounded specification was needed to unambiguously define what an evaluation runner executes before any runner is built or live model evaluation is run. A prior draft had described "20 core cases" plus "8 additional edge cases" without making the two suites explicit (the "20 vs 28" inconsistency).
 - **Alternatives Considered:** Using a single undifferentiated 28-case set (rejected — mixes the primary benchmark with error-path tests, making the headline score ambiguous); deleting cases to force exactly 20 (rejected — useful robustness cases would be lost); selecting an external evaluation framework (rejected — no current dependency or infrastructure need).
 - **Rationale:** Splitting into a primary core benchmark and a separate robustness suite keeps the headline research metric clean while preserving error-handling coverage. Ground truth is generated from the deterministic analytics module (not an LLM), so numerical facts are reproducible. Machine-readable JSON artifacts can feed a future runner without an external framework or dependency.
 - **Consequences:** The next task can build a runner that executes EVAL-001..028 to produce core, robustness, overall, and category-level scores. Grounding and ambiguity limitations are documented as known limitations (the MVP monetary-figure gate does not verify explanation quality; keyword-based understanding does not map "food" to "Dining"). Dataset B, adversarial cases, and semantic-claim grounding remain future extensions excluded from the initial runner's required scope.
 - **Related Documentation:** `docs/07_testing_and_evaluation.md` (section 34 and 17-24), `eval/ground_truth.json`, `eval/datasets.json`, `eval/cases_core.json`, `eval/cases_robust.json`, `eval/cases.json`
+
+### DEC-025 - Evaluation Runner Boundary
+
+- **Date:** 2026-09-12 (record moved from the top of this file into sequence on 2026-12-26; content unchanged)
+- **Area:** Testing / Evaluation
+- **Status:** DECIDED
+- **Decision:** Keep evaluation loading, scoring, aggregation, result storage, and human-review classification in `eval/`; inspect only observable `AgentState` data and reuse the runtime monetary `grounding_gate` for the automated MVP grounding check.
+- **Context / Problem:** The finalized 28-case specification needs a reproducible baseline without changing DEC-023 or requiring a live model.
+- **Alternatives Considered:** Embedding benchmark logic in the runtime; using a second LLM judge; adding a database or external evaluation service.
+- **Rationale:** A standard-library harness is deterministic, traceable, and preserves the production architecture. Numeric checks use deterministic ground truth, while semantic claims remain reviewable.
+- **Consequences:** Deterministic and injected-LLM runs share result structures. Qualitative explanation, tone, and trajectory judgments remain human review. Reports include optional Git/timestamp traceability without making Git mandatory. Efficiency thresholds remain intentionally open. DEC-023 status is unchanged.
+- **Related Documentation:** `07_testing_and_evaluation.md`, `eval/runner.py`
+
+### DEC-026 - Gemini Provider Adapter as an Optional Extra
+
+- **Date:** 2026-12-26 (adapter added 2026-09-15)
+- **Area:** LLM Integration
+- **Status:** PROPOSED (experimental — second adapter alongside Ollama; DEC-021 local model selection unchanged)
+- **Decision:** Keep `GeminiLLMClient` (`llm/gemini.py`, built on `google-genai`) behind the provider-neutral `LLMClient`, and ship `google-genai` as the optional `gemini` extra rather than a core dependency. The SDK is imported lazily, so the package, deterministic agent, Ollama adapter, and CLI run on the standard library alone. Provider construction is shared through `llm/factory.py` (`create_llm_client`, `DEFAULT_MODELS`). HTTP timeouts are passed to the SDK in milliseconds.
+- **Context / Problem:** The adapter had been added with `google-genai` as a hard dependency, contradicting the stdlib-only core, and the timeout-unit fix left three unit tests asserting seconds.
+- **Alternatives Considered:** Keeping `google-genai` mandatory (rejected: every install pays for one optional provider); a raw HTTP adapter like Ollama's (possible later; the SDK handles auth and retries today).
+- **Rationale:** Preserves DEC-019's provider neutrality and the dependency-light core while keeping a hosted model available for comparison against local Qwen3.
+- **Consequences:** `uv sync` installs the SDK through the `dev` dependency group so adapter unit tests run; without it those tests skip and `--provider gemini` falls back to the deterministic answer with a clear error. Live provider tests run only with `PFA_LIVE_TESTS=1`. When Gemini is used, summaries of the user's transactions leave the machine; the CLI says so on every run.
+- **Related Documentation:** `docs/10_llm_integration_design.md`, `src/personal_finance_agent/llm/gemini.py`, `src/personal_finance_agent/llm/factory.py`
+
+### DEC-027 - User-Facing Command Line Interface
+
+- **Date:** 2026-12-26
+- **Area:** User Interface
+- **Status:** DECIDED (first interface; richer interfaces remain open)
+- **Decision:** Provide a stdlib `argparse` CLI (`personal_finance_agent/cli.py`, installed as `personal-finance-agent`, also `python -m personal_finance_agent`) with `ask` (one question), `chat` (interactive), and `check` (validate a CSV, list usable/rejected rows and months covered). The deterministic agent is the default; `--provider ollama|gemini` opts into the DEC-023 loop. `--json` emits a machine-readable result (response, status, tools, verification trust, periods, data summary) and `--trace` shows the lifecycle trajectory. Bad rows are skipped and reported rather than failing the whole file; an unusable file (missing columns, no valid rows) is a clear error. Exit codes: 0 answered or clarified, 1 unusable input or configuration, 3 no verified answer.
+- **Context / Problem:** The only entry point was the evaluation CLI; there was no way to run the agent on a user's own data.
+- **Alternatives Considered:** A web UI (deferred: no requirement yet and more surface to secure); a notebook (not reusable by other tools).
+- **Rationale:** Smallest interface that makes the agent usable on real files while keeping deterministic authority and verification visible. JSON output lets scripts or other agents call it without parsing prose.
+- **Consequences:** Users must supply the canonical CSV columns (`data.REQUIRED_COLUMNS`); importing raw bank exports remains open. Bare month names now resolve to the year of the most recent transaction in the loaded data instead of the fixed `DEFAULT_YEAR`.
+- **Related Documentation:** `README.md`, `src/personal_finance_agent/cli.py`
+
+### DEC-028 - Understanding and Evaluation Scoring Corrections
+
+- **Date:** 2026-12-26
+- **Area:** Agent Runtime / Testing / Evaluation
+- **Status:** DECIDED
+- **Decision:** (1) Extract month references in the order the user wrote them, with word boundaries; a bare month takes the nearest explicit year after it, else before it, else the data's latest year; a month named twice is kept twice. (2) `period_comparison` plans always put the earlier period first (the DEC-023 convention the LLM path already enforced); a single period is compared with the prior month instead of itself. (3) A single-period intent that also asks about a change ("increase", "drop", ...) is AMBIGUOUS, keeping the recognized intent label. (4) Comparison answers note when one side has no recorded spending, since that usually means missing data, not zero spending. (5) The scorer treats an expected intent of `ambiguous` as satisfied when the agent asked for clarification, skips argument checks when no actions were planned for ambiguous/unsupported cases, and parses percentage facts (`-8.60%`). EVAL-020's required tools were cleared, matching EVAL-011, because an ambiguous outcome runs no tools.
+- **Context / Problem:** "Compare my spending between August and September 2025" was planned as September→August and reported a USD 297.47 *increase* when spending fell (EVAL-008; a unit test had pinned the bug). Bare months ignored nearby years and matched inside other words. EVAL-020/024/026 conflicted with the EVAL-011 intent-preservation convention, and percentage facts could never match.
+- **Alternatives Considered:** Setting `intent=AMBIGUOUS` for every clarification (rejected: reverses the EVAL-011 fix); rewriting expected intents in the cases (rejected: the cases describe the right outcome, the scorer misread it).
+- **Rationale:** Fixes a user-visible wrong answer and makes the automated score reflect agent behavior rather than labeling conventions.
+- **Consequences:** Deterministic evaluation (Dataset A, 28 cases): 9 pass, 0 fail, 19 need human review (was 8 / 4 / 16). The remaining reviews are by design (safety tone, explanation quality, edge-case handling).
+- **Related Documentation:** `docs/07_testing_and_evaluation.md`, `src/personal_finance_agent/runtime/understanding.py`, `src/personal_finance_agent/runtime/planning.py`, `eval/runner.py`
 
 ## 5. Decisions by Engineering Area
 
@@ -343,8 +380,8 @@ Each decision record should contain:
 | Data Model | Initial logical model decided |
 | Analytical Tools | First five deterministic capabilities implemented within the established boundaries |
 | Agent Runtime | Deterministic runtime scaffold implemented (lifecycle, state, understanding, planning, tools, replanning, response) |
-| LLM Abstraction | Provider-neutral interface and FakeLLMClient implemented; no provider selected |
-| LLM Provider Adapter | First concrete adapter (`OllamaLLMClient`) implemented behind `LLMClient`; stdlib HTTP only |
+| LLM Abstraction | Provider-neutral interface and FakeLLMClient implemented; shared `create_llm_client` factory (DEC-026) |
+| LLM Provider Adapter | `OllamaLLMClient` (stdlib HTTP) and experimental `GeminiLLMClient` (optional `gemini` extra, DEC-026) behind `LLMClient` |
 | LLM-Driven Execution Loop | Decision recorded (DEC-023, provisional/experimental); implementation complete 2026-09-11, awaiting review: `tests/test_llm_loop.py` 35/35 passing, full suite 210/210, live `qwen3:1.7b` verified (see Experiment 6 in `docs/11_local_llm_integration.md`) |
 | Local Inference | Feasibility experiments complete (Ollama 0.33.3, Qwen3 4B + 1.7B on M2/8 GB); Qwen3 1.7B provisionally selected for MVP |
 | LLM / Model Selection | PROVISIONAL — Qwen3 1.7B (not permanent) |
@@ -352,7 +389,7 @@ Each decision record should contain:
 | RAG | OPEN/TBD; not required initially unless justified |
 | Database | OPEN/TBD; not required initially |
 | External APIs | OPEN/TBD |
-| User Interface | OPEN/TBD |
+| User Interface | CLI decided (DEC-027: `ask`, `chat`, `check`, JSON output); graphical/web UI OPEN/TBD |
 | Testing Strategy | Initial strategy decided |
 | Evaluation Strategy | Initial strategy decided |
 | Observability | Initial simple strategy decided |
@@ -386,6 +423,9 @@ No superseded decisions yet.
 | 2026-09-12 | Intent preservation fix in `runtime/understanding.py`: when `understand()` recognizes an intent but finds no period, it now preserves the classified intent (e.g., CATEGORY_ANALYSIS) instead of overwriting it to AMBIGUOUS. Only `intent_status` is set to AMBIGUOUS. | Fix EVAL-011 actual_intent mismatch (was "ambiguous", expected "category_analysis"). | DEC-024 |
 | 2026-09-12 | Deterministic intent enforced as constraint in LLM system prompt: `build_llm_request` in `runtime/llm_loop.py` changed from "Use this as guidance, not as a constraint to override" to "You must follow this intent and must not override it." | Fix EVAL-004 (LLM overrode MERCHANT_ANALYSIS → NOTEWORTHY_TRANSACTIONS). | DEC-024 |
 | 2026-09-12 | Evaluation case definitions updated: EVAL-009 expected_intent changed from "ambiguous" to "spending_summary"; EVAL-010 from "ambiguous" to "spending_change_explanation"; EVAL-011 fact_establishing_tools and expected_deterministic_facts cleared (agent returns AMBIGUOUS without calling tools). Cases now reflect corrected intent recognition behavior. | Align case definitions with deterministic understanding behavior after synonym and intent-preservation fixes. | DEC-024 |
+| 2026-12-26 | Fixed reversed period order in comparisons (EVAL-008 reported a decrease as an increase), year handling for bare months, and word-boundary month matching; single-period questions about a change now ask for clarification; comparisons flag months with no recorded spending; evaluation scorer corrections. Deterministic eval: 9 pass / 0 fail / 19 review. | Wrong user-visible answer and scorer/case inconsistencies. | DEC-028 |
+| 2026-12-26 | `google-genai` moved to the optional `gemini` extra; Gemini unit tests updated for millisecond timeouts; live provider tests gated behind `PFA_LIVE_TESTS=1`; previously committed `eval/results/` files untracked (the directory was already ignored). | Keep the core stdlib-only and the default test run offline and deterministic. | DEC-026 |
+| 2026-12-26 | User-facing CLI added (`personal-finance-agent ask/chat/check`, `--json`, `--trace`, `--provider`); `main.py` delegates to it; eval CLI uses the shared provider factory. | First way to run the agent on a user's own data. | DEC-027 |
 
 ## 8. Future Decision Areas
 

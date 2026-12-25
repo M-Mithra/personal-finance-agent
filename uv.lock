@@ -401,13 +401,24 @@ wheels = [
 [[package]]
 name = "personal-finance-agent"
 version = "0.1.0"
-source = { virtual = "." }
-dependencies = [
+source = { editable = "." }
+
+[package.optional-dependencies]
+gemini = [
+    { name = "google-genai" },
+]
+
+[package.dev-dependencies]
+dev = [
     { name = "google-genai" },
 ]
 
 [package.metadata]
-requires-dist = [{ name = "google-genai", specifier = ">=2.23.0" }]
+requires-dist = [{ name = "google-genai", marker = "extra == 'gemini'", specifier = ">=2.23.0" }]
+provides-extras = ["gemini"]
+
+[package.metadata.requires-dev]
+dev = [{ name = "google-genai", specifier = ">=2.23.0" }]
 
 [[package]]
 name = "pyasn1"

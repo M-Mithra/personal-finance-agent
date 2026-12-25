@@ -94,8 +94,19 @@ def plan_for(understanding: UnderstandResult) -> tuple[Action, ...]:
     if intent is Intent.PERIOD_COMPARISON:
         if period is None:
             return PLAN_EMPTY
-        target_b = second if second is not None else period
-        target_a = period if second is not None else period
+        # DEC-023 convention: period_a is the earlier period, so the reported
+        # change (total_b - total_a) reads forward in time regardless of the
+        # order the user named the months in. A single period is compared
+        # with the month before it rather than with itself.
+        if second is None:
+            from ..models import Period
+
+            prior = _prior_month(period)
+            target_a, target_b = Period.for_month(prior.year, prior.month), period
+        elif second.start < period.start:
+            target_a, target_b = second, period
+        else:
+            target_a, target_b = period, second
         return (
             Action(
                 name="period_comparison",

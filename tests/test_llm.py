@@ -321,6 +321,15 @@ class TestRuntimeInjection(unittest.TestCase):
 # --- E. GeminiLLMClient --------------------------------------------------------
 
 
+try:
+    import google.genai  # noqa: F401  (optional 'gemini' extra)
+
+    _HAS_GENAI = True
+except ImportError:
+    _HAS_GENAI = False
+
+
+@unittest.skipUnless(_HAS_GENAI, "google-genai not installed (install the 'gemini' extra)")
 class TestGeminiLLMClient(unittest.TestCase):
     """E. GeminiLLMClient: interface compliance and request/response mapping."""
 
@@ -457,7 +466,7 @@ class TestGeminiLLMClient(unittest.TestCase):
             [d.name for d in config.tools[0].function_declarations],
             [d.name for d in DEFAULT_TOOL_DEFINITIONS],
         )
-        self.assertEqual(config.http_options.timeout, 120)
+        self.assertEqual(config.http_options.timeout, 120_000)  # google-genai expects milliseconds
 
     def test_client_default_system_instruction_when_request_omits(self) -> None:
         client = self._client(system_instruction="Client default instruction.")
@@ -490,16 +499,16 @@ class TestGeminiLLMClient(unittest.TestCase):
             config.safety_settings[0].threshold,
             types.HarmBlockThreshold.BLOCK_ONLY_HIGH,
         )
-        self.assertEqual(config.http_options.timeout, 120)
+        self.assertEqual(config.http_options.timeout, 120_000)  # google-genai expects milliseconds
 
-    def test_sub_second_timeout_rounds_up_to_one_second(self) -> None:
+    def test_sub_second_timeout_rounds_up_to_one_second_in_ms(self) -> None:
         client = GeminiLLMClient(model="gemini-3.7-flash", api_key="test-key", timeout=0.4)
         client._genai = None
         client._client = MagicMock()
         client._client.models.generate_content.return_value = self._text_response()
         client.complete(_sample_request())
         config = client._client.models.generate_content.call_args.kwargs["config"]
-        self.assertEqual(config.http_options.timeout, 1)
+        self.assertEqual(config.http_options.timeout, 1_000)  # 0.4s rounds up to the 1s floor, in ms
 
     # -- system instruction mapping ------------------------------------------------
 

@@ -20,6 +20,7 @@ from .state import Intent, IntentStatus
 
 __all__ = [
     "UnderstandResult",
+    "default_year_for",
     "understand",
     "MONTH_NAMES",
     "DEFAULT_YEAR",
@@ -167,6 +168,24 @@ _MONTH_NAME_YEAR_RE = re.compile(
     r"(" + "|".join(MONTH_NAMES.keys()) + r")\s+(\d{4})", re.IGNORECASE
 )
 
+# One scanner for every month reference, matched in the order the user wrote
+# them: ``YYYY-MM``, or a whole-word month name with an optional year.
+_PERIOD_TOKEN_RE = re.compile(
+    r"\b(?P<iso_year>\d{4})-(?P<iso_month>\d{1,2})\b"
+    r"|\b(?P<name>" + "|".join(MONTH_NAMES.keys()) + r")\b(?:,?\s+(?P<name_year>\d{4})\b)?",
+    re.IGNORECASE,
+)
+
+# Words that ask about a change between periods. When they appear in a request
+# classified as a single-period intent (category, merchant, summary,
+# noteworthy), the request mixes attribution with a change the plan would not
+# measure, so the agent asks for clarification instead of answering a
+# different question.
+_CHANGE_WORDS_RE = re.compile(
+    r"\b(increase[sd]?|decrease[sd]?|went up|went down|rise|rose|drop(?:ped)?|jump(?:ed)?)\b"
+)
+_CHANGE_INTENTS = (Intent.PERIOD_COMPARISON, Intent.SPENDING_CHANGE_EXPLANATION)
+
 
 def _resolve_period(token: str) -> object | None:
     """Resolve a month reference to a Period, or None if unresolvable."""
@@ -185,30 +204,47 @@ def _resolve_period(token: str) -> object | None:
     return None
 
 
-def _extract_periods(normalized: str) -> tuple[object, ...]:
-    """Extract all recognizable month references from the request."""
+def _extract_periods(normalized: str, default_year: int = DEFAULT_YEAR) -> tuple[object, ...]:
+    """Extract month references in the order they appear in the request.
+
+    A bare month name takes the year of the nearest explicit year after it
+    ("August and September 2025" -> both 2025), else the nearest one before
+    it, else ``default_year``. A month the user names twice is kept twice, so
+    "August 2025 versus August 2025" stays an explicit identical-period
+    comparison instead of collapsing into a single period.
+    """
+    from .tools import _period_for_month
+
+    # (month, explicit year or None) in textual order.
+    tokens: list[tuple[int, int | None]] = []
+    for match in _PERIOD_TOKEN_RE.finditer(normalized):
+        if match.group("iso_year"):
+            month = int(match.group("iso_month"))
+            if not 1 <= month <= 12:
+                continue
+            tokens.append((month, int(match.group("iso_year"))))
+        else:
+            year = match.group("name_year")
+            tokens.append((MONTH_NAMES[match.group("name").lower()], int(year) if year else None))
+
     periods: list[object] = []
-    for match in _MONTH_YEAR_RE.finditer(normalized):
-        year, month = int(match.group(1)), int(match.group(2))
-        from .tools import _period_for_month
-
+    for index, (month, year) in enumerate(tokens):
+        if year is None:
+            following = [y for _, y in tokens[index + 1 :] if y is not None]
+            preceding = [y for _, y in tokens[:index] if y is not None]
+            year = following[0] if following else (preceding[-1] if preceding else default_year)
         periods.append(_period_for_month(year, month))
-    for match in _MONTH_NAME_YEAR_RE.finditer(normalized):
-        month_name = match.group(1).lower()
-        year = int(match.group(2))
-        from .tools import _period_for_month
-
-        period = _period_for_month(year, MONTH_NAMES[month_name])
-        if period not in periods:
-            periods.append(period)
-    for name, month_number in MONTH_NAMES.items():
-        if name in normalized:
-            from .tools import _period_for_month
-
-            period = _period_for_month(DEFAULT_YEAR, month_number)
-            if period not in periods:
-                periods.append(period)
     return tuple(periods)
+
+
+def default_year_for(transactions) -> int | None:
+    """Return the year of the most recent transaction, or ``None`` if empty.
+
+    Used as the year for bare month names, so "August" means the August in the
+    user's own data rather than a hard-coded year.
+    """
+    latest = max((transaction.date for transaction in transactions), default=None)
+    return latest.year if latest is not None else None
 
 
 def _apply_category_synonyms(normalized: str) -> str:
@@ -226,8 +262,15 @@ def _check_unsupported(normalized: str) -> bool:
     return False
 
 
-def understand(request: str) -> UnderstandResult:
-    """Determine the intent and relevant periods for a user request."""
+def understand(request: str, default_year: int | None = None) -> UnderstandResult:
+    """Determine the intent and relevant periods for a user request.
+
+    ``default_year`` is the year assigned to a bare month name with no year
+    nearby. Callers that have the transaction set should pass the year of its
+    most recent transaction; it falls back to :data:`DEFAULT_YEAR`.
+    """
+    if default_year is None:
+        default_year = DEFAULT_YEAR
     if not request or not request.strip():
         return UnderstandResult(
             intent=Intent.UNSUPPORTED,
@@ -246,13 +289,28 @@ def understand(request: str) -> UnderstandResult:
 
     normalized = _apply_category_synonyms(normalized)
     intent = _classify_intent(normalized)
-    periods = _extract_periods(normalized)
+    periods = _extract_periods(normalized, default_year)
 
     if intent is Intent.UNSUPPORTED:
         return UnderstandResult(
             intent=intent,
             intent_status=IntentStatus.UNSUPPORTED,
             detail="no supported intent recognized",
+        )
+
+    if intent not in _CHANGE_INTENTS and _CHANGE_WORDS_RE.search(normalized):
+        return UnderstandResult(
+            intent=intent,
+            intent_status=IntentStatus.AMBIGUOUS,
+            periods=periods,
+            detail=(
+                f"intent '{intent.value}' recognized, but the request also asks "
+                "about a change that a single-period analysis cannot measure"
+            ),
+            warnings=(
+                "request mixes a single-period question with a spending change; "
+                "ask which periods to compare",
+            ),
         )
 
     needs_period = intent not in (Intent.UNSUPPORTED, Intent.AMBIGUOUS)
