@@ -29,6 +29,10 @@ uv run personal-finance-agent chat --csv my_transactions.csv
 
 # Validate a CSV and see which months it covers
 uv run personal-finance-agent check --csv my_transactions.csv
+
+# Import a PDF bank or card statement, proven against its own balances
+uv run personal-finance-agent import statement.pdf -o statement.csv
+uv run personal-finance-agent ask "How much did I spend in August?" --csv statement.pdf
 ```
 
 Useful flags: `--json` (machine-readable output), `--trace` (show every lifecycle step), `--provider ollama|gemini` (use the experimental LLM loop; all figures are still computed and verified by deterministic tools). `python -m personal_finance_agent` and `python main.py` work too.
@@ -63,7 +67,18 @@ One row per transaction, with a header containing these columns:
 | `category` | `Groceries` | May be empty |
 | `currency` | `USD` | Totals are never added across currencies |
 
-Rows that fail validation are skipped and reported (`check` lists them); the rest are analyzed. See [data/sample/transactions.csv](data/sample/transactions.csv) for a complete example. Importing raw bank exports in other layouts is not supported yet.
+Rows that fail validation are skipped and reported (`check` lists them); the rest are analyzed. See [data/sample/transactions.csv](data/sample/transactions.csv) for a complete example.
+
+### PDF statements
+
+`import` reads a bank or credit-card statement (PDF with a text layer, or text) locally, and checks every extracted row against the statement's own numbers. Opening balance plus transactions must equal every running balance, every "brought/carried forward" line, the closing balance, and printed totals, to the cent. Only a statement that reconciles is used. When one doesn't, you get the page and line where the numbers break, and the likely cause:
+
+```
+FAIL  running balance printed 6010.31, rows give 6051.51 (off by 41.20): a transaction of 41.20
+      is probably missing or misread between page 1 line 12 and page 1 line 13
+```
+
+Requires the `pdf` extra (`uv sync --extra pdf`; included in the dev group and bundled in the skill). Details, supported formats and limitations: [docs/12_statement_import.md](docs/12_statement_import.md). Try it with `bash scripts/demo_statement_import.sh`.
 
 ## Architecture
 
@@ -122,6 +137,7 @@ The project is built in slices, from deterministic foundation to experimental LL
 | Gemini adapter (optional extra) | Implemented and tested (experimental) |
 | Command line interface | Implemented and tested |
 | Observability, error categories, config (Milestone 7) | Implemented and tested |
+| PDF statement import with reconciliation | Implemented and tested on synthetic statements; not yet tried on real bank PDFs |
 | LLM-driven execution loop (DEC-023) | Implemented and tested |
 | DEC-023 decision status | **PROPOSED / provisional-experimental** |
 | Qwen3:1.7B via Ollama | Provisional MVP candidate |
@@ -138,7 +154,7 @@ Run the full test suite (offline, deterministic, no model needed):
 uv run python -m unittest discover -s tests
 ```
 
-Current test suite: **355 tests, all passing** (2 live-provider tests skipped by default). LLM-loop and CLI tests use the scripted `FakeLLMClient`.
+Current test suite: **391 tests, all passing** (2 live-provider tests skipped by default). LLM-loop and CLI tests use the scripted `FakeLLMClient`.
 
 Live provider tests call real models and only run when you opt in:
 
@@ -181,9 +197,11 @@ Detailed documentation is in the `docs/` directory:
 - `docs/06_implementation.md` — Implementation slices, module mapping, development workflow
 - `docs/07_testing_and_evaluation.md` — Testing strategy, evaluation phases, LLM-loop test evidence
 - `docs/08_deployment_and_operations.md` — Deployment and operations approach
-- `docs/09_decisions_and_changes.md` — Engineering decision log (DEC-001 through DEC-031)
+- `docs/09_decisions_and_changes.md` — Engineering decision log (DEC-001 through DEC-032)
 - `docs/10_llm_integration_design.md` — LLM integration architecture and boundary design
 - `docs/11_local_llm_integration.md` — Local LLM experiments, Qwen3 results, live verification
+- `docs/12_statement_import.md` — PDF statement import and self-reconciliation
+- `scripts/README.md` — every script and what it does
 
 ## Project Philosophy
 

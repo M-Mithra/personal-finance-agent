@@ -60,6 +60,7 @@ class DataReport:
     transactions: tuple[Transaction, ...]
     rejected: tuple[RejectedRecord, ...] = ()
     load_warnings: tuple[str, ...] = field(default_factory=tuple)
+    statement: dict[str, object] | None = None  # reconciliation report for PDF/text statements
 
     @property
     def date_range(self) -> tuple[str, str] | None:
@@ -86,10 +87,64 @@ class DataReport:
             "transactions": len(self.transactions),
             "rejected_rows": len(self.rejected),
             "date_range": list(date_range) if date_range else None,
+            "statement_status": self.statement["status"] if self.statement else None,
         }
 
 
-def load_transactions(path: str | Path | None) -> DataReport:
+STATEMENT_SUFFIXES = {".pdf", ".txt"}
+
+
+@dataclass(frozen=True, slots=True)
+class StatementOptions:
+    """Overrides for statement import (all optional; detected when omitted)."""
+
+    currency: str | None = None
+    date_order: str | None = None
+    year: int | None = None
+    account_type: str | None = None
+
+    @classmethod
+    def from_args(cls, args: argparse.Namespace) -> "StatementOptions":
+        return cls(getattr(args, "currency", None), getattr(args, "date_order", None),
+                   getattr(args, "year", None), getattr(args, "account_type", None))
+
+
+def _import(path: Path, options: StatementOptions):
+    from .statements import StatementError, import_statement
+
+    try:
+        return import_statement(path, currency=options.currency, date_order=options.date_order,
+                                year=options.year, account_type=options.account_type)
+    except StatementError as exc:
+        raise CLIError(f"{path}: {exc}") from exc
+
+
+def _first_failure(report: dict[str, object]) -> str:
+    failed = [c["detail"] for c in report["checks"] if not c["passed"]]
+    return (failed or report["issues"] or report["notes"] or ["no balances to check against"])[0]
+
+
+def load_statement(path: Path, options: StatementOptions | None = None) -> DataReport:
+    """Import a statement and use it only if it reconciles against itself."""
+    from .data import RawRecord
+
+    result = _import(path, options or StatementOptions())
+    report = result.report()
+    if not result.reconciliation.ok:
+        raise CLIError(
+            f"{path} does not reconcile ({report['status']}): {_first_failure(report)}\n"
+            f"Run `personal-finance-agent import {path}` for the full report."
+        )
+    raw = [RawRecord(index, row, f"{path.name}:{row['transaction_id']}")
+           for index, row in enumerate(result.rows, 1)]
+    validated = validate_records(raw)
+    return DataReport(path=path, is_sample=False,
+                      transactions=tuple(normalize_records(validated.accepted)),
+                      rejected=validated.rejected, statement=report)
+
+
+def load_transactions(path: str | Path | None,
+                      options: StatementOptions | None = None) -> DataReport:
     """Load, validate and normalize a CSV; reject the file only if unusable.
 
     Individual bad rows are skipped and reported rather than failing the whole
@@ -101,6 +156,8 @@ def load_transactions(path: str | Path | None) -> DataReport:
         if is_sample:
             raise CLIError("no --csv given and the bundled sample data was not found; pass --csv PATH")
         raise CLIError(f"file not found: {csv_path}")
+    if csv_path.suffix.lower() in STATEMENT_SUFFIXES:
+        return load_statement(csv_path, options)
 
     try:
         loaded = load_csv(csv_path)
@@ -235,7 +292,7 @@ def _notice(report: DataReport, args: argparse.Namespace) -> None:
 
 
 def _cmd_ask(args: argparse.Namespace) -> int:
-    report = load_transactions(args.csv)
+    report = load_transactions(args.csv, StatementOptions.from_args(args))
     client = _create_client(args)
     _notice(report, args)
     state = answer(args.question, report.transactions, client, args.config)
@@ -249,7 +306,7 @@ def _cmd_ask(args: argparse.Namespace) -> int:
 
 
 def _cmd_chat(args: argparse.Namespace) -> int:
-    report = load_transactions(args.csv)
+    report = load_transactions(args.csv, StatementOptions.from_args(args))
     client = _create_client(args)
     _notice(report, args)
     first, last = report.date_range or ("?", "?")
@@ -271,7 +328,7 @@ def _cmd_chat(args: argparse.Namespace) -> int:
 
 
 def _cmd_check(args: argparse.Namespace) -> int:
-    report = load_transactions(args.csv)
+    report = load_transactions(args.csv, StatementOptions.from_args(args))
     first, last = report.date_range or ("?", "?")
     directions = Counter(t.direction.value for t in report.transactions)
     currencies = sorted({t.currency for t in report.transactions})
@@ -313,6 +370,58 @@ def _cmd_check(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def _format_import_report(report: dict[str, object]) -> str:
+    status = report["status"]
+    marker = {"reconciled": "RECONCILED", "partial": "PARTIAL", "failed": "FAILED",
+              "unverified": "UNVERIFIED"}[status]
+    lines = [
+        f"{marker}  {report['source']}",
+        f"  account       {report['account_type']} ({report['currency']})",
+        f"  transactions  {report['transactions']}",
+        f"  opening       {report['opening_balance']}",
+        f"  closing       {report['closing_balance']} printed, {report['computed_closing_balance']} computed",
+        f"  money out     {report['total_out']}",
+        f"  money in      {report['total_in']}",
+    ]
+    checks = report["checks"]
+    passed = sum(1 for c in checks if c["passed"])
+    lines.append(f"  checks        {passed}/{len(checks)} passed")
+    for check in checks:
+        if not check["passed"]:
+            lines.append(f"    FAIL  {check['detail']}")
+    for issue in report["issues"]:
+        lines.append(f"    ISSUE {issue}")
+    for note in report["notes"]:
+        lines.append(f"    note  {note}")
+    return "\n".join(lines)
+
+
+def _cmd_import(args: argparse.Namespace) -> int:
+    path = Path(args.statement)
+    if not path.is_file():
+        raise CLIError(f"file not found: {path}")
+    result = _import(path, StatementOptions.from_args(args))
+    report = result.report()
+    written = None
+    if args.output and (result.reconciliation.ok or args.allow_unreconciled):
+        target = Path(args.output)
+        if target.exists() and not args.force:
+            raise CLIError(f"{target} exists; pass --force to overwrite")
+        written = str(result.write_csv(target))
+    report["written"] = written
+    if args.json:
+        print(json.dumps(report, indent=2))
+    else:
+        print(_format_import_report(report))
+        if written:
+            print(f"\nWrote {len(result.rows)} transactions to {written}")
+        elif args.output:
+            print("\nNot written: the statement does not reconcile (use --allow-unreconciled to write anyway).")
+        else:
+            print("\nPass -o FILE to save the transactions as CSV.")
+    return EXIT_OK if result.reconciliation.ok else EXIT_UNVERIFIED
+
+
 def _build_parser() -> argparse.ArgumentParser:
     from .llm.factory import DEFAULT_MODELS, PROVIDERS
 
@@ -322,11 +431,22 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
+    def add_statement_args(p: argparse.ArgumentParser) -> None:
+        group = p.add_argument_group("statement options (PDF/text statements only)")
+        group.add_argument("--currency", default=None, help="ISO currency code if the statement doesn't state it")
+        group.add_argument("--date-order", choices=("dmy", "mdy"), default=None,
+                           help="day/month order for numeric dates like 03/04/2025")
+        group.add_argument("--year", type=int, default=None, help="year for dates printed without one")
+        group.add_argument("--account-type", choices=("bank", "card"), default=None,
+                           help="override detection (card: charges raise the balance owed)")
+
     def add_data_args(p: argparse.ArgumentParser) -> None:
         p.add_argument("--csv", default=None,
-                       help=f"transaction CSV with columns: {', '.join(REQUIRED_COLUMNS)} "
+                       help=f"transaction CSV with columns: {', '.join(REQUIRED_COLUMNS)}, "
+                            "or a PDF/text bank statement (used only if it reconciles) "
                             "(default: bundled sample data)")
         p.add_argument("--json", action="store_true", help="print machine-readable JSON")
+        add_statement_args(p)
         p.add_argument("-v", "--verbose", action="store_true",
                        help="log execution events to stderr (request text is redacted)")
         p.add_argument("--log-file", default=None,
@@ -356,6 +476,18 @@ def _build_parser() -> argparse.ArgumentParser:
     check = sub.add_parser("check", help="validate a CSV and show which months it covers")
     add_data_args(check)
     check.set_defaults(handler=_cmd_check)
+
+    imp = sub.add_parser("import", help="convert a PDF/text statement to CSV, proven against its balances")
+    imp.add_argument("statement", help="statement file (.pdf or .txt)")
+    imp.add_argument("-o", "--output", default=None, help="write the transactions CSV here")
+    imp.add_argument("--allow-unreconciled", action="store_true",
+                     help="write the CSV even if the statement does not reconcile")
+    imp.add_argument("--force", action="store_true", help="overwrite an existing output file")
+    imp.add_argument("--json", action="store_true", help="print the report as JSON")
+    imp.add_argument("-v", "--verbose", action="store_true", help="log events to stderr")
+    imp.add_argument("--log-file", default=None, help="also write events as JSON lines here")
+    add_statement_args(imp)
+    imp.set_defaults(handler=_cmd_import, csv=None)
     return parser
 
 

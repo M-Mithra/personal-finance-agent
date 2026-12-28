@@ -20,14 +20,15 @@ What makes it different from asking an LLM to read your statement:
 
 - **No invented numbers.** Totals, comparisons, and breakdowns come from deterministic code with exact decimal arithmetic. Each result is independently recomputed before it's reported.
 - **Honest about gaps.** It asks for clarification instead of guessing, and flags comparisons against months your data doesn't cover.
-- **Private by default.** Runs entirely on your machine with the Python standard library. No API keys, no accounts, no uploads.
+- **Private by default.** Runs entirely on your machine, with everything it needs bundled. No API keys, no accounts, no uploads.
+- **Reads your PDF statements, and proves it read them right.** Every extracted transaction is checked against the statement's own opening, running, and closing balances, to the cent. If a row is missing or misread, it tells you the exact page and line instead of giving you wrong numbers.
 - **Handles real exports.** Guides your agent through converting a bank export to the expected format: transfers marked so they aren't double-counted, the mapping shown to you before anything is analyzed.
 
 Out of scope by design: investment, tax, credit, and loan advice.
 
 **Requirements:** Python 3.12+ (or `uv`, which fetches it automatically). Works with any agent that supports SKILL.md skills (Claude Code, Codex CLI, Cursor, and others).
 
-**Tags:** finance, personal-finance, budgeting, csv, data-analysis, privacy, local
+**Tags:** finance, personal-finance, budgeting, csv, pdf, bank-statement, data-analysis, privacy, local
 
 **License:** PolyForm Noncommercial 1.0.0. Personal use is included. Commercial use requires a license from the author.
 

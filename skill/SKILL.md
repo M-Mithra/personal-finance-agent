@@ -1,6 +1,6 @@
 ---
 name: personal-finance-agent
-description: Answer questions about a person's own spending from a transactions CSV or bank export, with every figure computed and verified by deterministic code, never estimated. Use when the user asks how much they spent, spending by category or merchant, their largest expenses, how one month compares with another, or why their spending changed, and they have (or can export) their transactions as a file. Runs locally; no data leaves the machine. Not for investment, tax, credit, or loan advice.
+description: Answer questions about a person's own spending from a transactions CSV, bank export, or PDF bank/credit-card statement, with every figure computed and verified by deterministic code, never estimated. PDF statements are only used after they reconcile exactly against their own printed balances. Use when the user asks how much they spent, spending by category or merchant, their largest expenses, how one month compares with another, or why their spending changed, and they have (or can export) their transactions as a file. Runs locally; no data leaves the machine. Not for investment, tax, credit, or loan advice.
 ---
 
 # Personal Finance Agent
@@ -21,6 +21,7 @@ Commands:
 
 | Command | Use it to |
 |---|---|
+| `import STATEMENT.pdf [-o FILE.csv]` | Convert a PDF (or text) statement to transactions and prove them against the statement's opening, running, and closing balances |
 | `check --csv FILE` | Validate a file before answering: usable and rejected rows, date range, currencies, and spending per month |
 | `ask "QUESTION" --csv FILE --json` | Answer one question. Always pass `--json` so you can read the status and verification |
 | `chat --csv FILE` | Interactive session (only if the user wants to type questions themselves) |
@@ -30,6 +31,7 @@ Exit codes: `0` answered or asked for clarification, `1` the file or setup can't
 ## Workflow
 
 1. **Find the file.** Ask the user for their transactions file if they haven't given one. Never search their disk broadly for financial files.
+   - **PDF or text statement:** run `import STATEMENT.pdf` first (see "PDF statements" below). `ask`, `chat`, and `check` also accept the PDF directly via `--csv`, but only if it reconciles.
 2. **Run `check` first.** It tells you which months exist, so you don't ask about months that aren't in the data.
 3. **If `check` reports missing columns**, the file is probably a raw bank export. Convert it (see below), then run `check` on the converted file.
 4. **Ask one question per call** with `ask ... --json`. Split compound questions ("total and top merchants for August") into separate calls.
@@ -45,6 +47,18 @@ Exit codes: `0` answered or asked for clarification, `1` the file or setup can't
   - `failed_verification`, `incomplete` or `error`: tell the user no verified answer was available, and why (the `errors` field).
 - If the response contains "Note: no spending is recorded for …", repeat that caveat. It usually means the data doesn't cover that month.
 - Don't give investment, tax, credit, or legal advice, even if asked to "interpret" the numbers.
+
+## PDF statements
+
+`import` reads the statement locally and checks every row against the statement's own numbers: opening balance + transactions must equal each running balance, each "balance brought/carried forward", the closing balance, and any printed totals, to the cent.
+
+- **RECONCILED:** the transactions are proven complete and correct. Use them.
+- **FAILED:** show the user the first `FAIL` line verbatim. It names the page and line where the numbers stop adding up and the likely cause (a missing row, a flipped sign, a duplicate). Do **not** answer from this data, and don't pass `--allow-unreconciled` unless the user explicitly accepts unverified numbers.
+- **PARTIAL / UNVERIFIED:** the statement doesn't print enough balances to prove the total. Tell the user, and only continue if they accept that.
+- If it asks for `--currency`, `--date-order dmy|mdy`, `--year`, or `--account-type card`, ask the user rather than guessing (for example, whether `03/04` means 3 April or March 4).
+- Read the `note` lines aloud to the user: rows marked as transfers or refunds from their wording, and any direction taken from the balance.
+
+Scanned (image-only) PDFs and password-protected PDFs are not supported; the tool says so. Ask the user for a downloadable statement or a CSV export instead.
 
 ## Converting a bank export
 

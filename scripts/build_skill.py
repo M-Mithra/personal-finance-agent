@@ -8,7 +8,9 @@ Produces ``dist/skill/personal-finance-agent/`` and
       LICENSE                     PolyForm Noncommercial 1.0.0 + Required Notice
       scripts/pfa.py              launcher (from skill/scripts/)
       lib/personal_finance_agent/ the package, copied from src/
-      data/sample/transactions.csv
+      lib/pypdf/                  bundled for PDF statement import (BSD-3-Clause)
+      THIRD_PARTY_NOTICES.md      licenses of bundled third-party code
+      data/sample/                transactions.csv and sample statement PDFs
 
 Usage::
 
@@ -18,6 +20,7 @@ Usage::
 from __future__ import annotations
 
 import argparse
+import importlib.metadata
 import shutil
 import tomllib
 import zipfile
@@ -47,8 +50,9 @@ def build(out_dir: Path) -> Path:
     shutil.copytree(REPO / "src" / "personal_finance_agent",
                     staging / "lib" / "personal_finance_agent", ignore=_IGNORE)
     (staging / "data" / "sample").mkdir(parents=True)
-    shutil.copy2(REPO / "data" / "sample" / "transactions.csv",
-                 staging / "data" / "sample" / "transactions.csv")
+    for name in ("transactions.csv", "statement.pdf", "card_statement.pdf", "statement_broken.pdf"):
+        shutil.copy2(REPO / "data" / "sample" / name, staging / "data" / "sample" / name)
+    _bundle_pypdf(staging)
 
     zip_path = out_dir / f"{SKILL_NAME}-skill-{project_version()}.zip"
     zip_path.unlink(missing_ok=True)
@@ -57,6 +61,24 @@ def build(out_dir: Path) -> Path:
             if path.is_file():
                 archive.write(path, path.relative_to(staging.parent))
     return zip_path
+
+
+def _bundle_pypdf(staging: Path) -> None:
+    """Vendor pypdf (pure Python, BSD-3-Clause) so buyers can import PDFs offline."""
+    dist = importlib.metadata.distribution("pypdf")
+    package = Path(str(dist.locate_file("pypdf")))
+    shutil.copytree(package, staging / "lib" / "pypdf", ignore=_IGNORE)
+    license_file = next(f for f in dist.files if f.name.upper().startswith("LICENSE"))
+    license_text = Path(str(dist.locate_file(license_file))).read_text(encoding="utf-8")
+    (staging / "THIRD_PARTY_NOTICES.md").write_text(
+        "# Third-party notices\n\n"
+        "This skill bundles the following third-party software, which remains under its own "
+        "license (not the PolyForm Noncommercial license that covers the rest of this skill).\n\n"
+        f"## pypdf {dist.version}\n\n"
+        "Location: `lib/pypdf/`. Source: https://github.com/py-pdf/pypdf\n"
+        "License: BSD-3-Clause\n\n```\n" + license_text.strip() + "\n```\n",
+        encoding="utf-8",
+    )
 
 
 def main() -> None:

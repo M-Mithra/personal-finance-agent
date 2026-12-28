@@ -1,0 +1,176 @@
+"""Import a bank or card statement (PDF or text) into the canonical CSV format.
+
+    lines = read_statement_lines("statement.pdf")     # pypdf, layout mode
+    result = import_lines(lines, source_name="statement.pdf")
+    if result.reconciliation.ok:
+        result.write_csv("statement.csv")
+
+Everything runs locally. PDF text extraction needs the optional ``pdf`` extra
+(``pypdf``); text files need nothing. Scanned (image-only) PDFs have no text
+layer and are reported as such; OCR is out of scope.
+"""
+
+from __future__ import annotations
+
+import csv
+import io
+import re
+from dataclasses import dataclass
+from pathlib import Path
+
+from ..data import REQUIRED_COLUMNS
+from .parse import Line, StatementError, parse_lines
+from .reconcile import Reconciliation, reconcile
+
+__all__ = ["ImportResult", "import_lines", "import_statement", "read_statement_lines"]
+
+_NOISE_PREFIX = re.compile(
+    r"^(pos|card purchase|debit card( purchase)?|visa|mastercard|contactless|ach|"
+    r"direct debit|standing order|dd|so|fpi|bp|purchase)\b[\s:*-]*",
+    re.IGNORECASE,
+)
+_TRAILING_REF = re.compile(r"(\s+(ref|reference|auth|id)\b.*|\s+[x*#]+\d{2,}\b.*|\s+\d{6,})$", re.IGNORECASE)
+
+
+def read_statement_lines(path: str | Path) -> list[Line]:
+    """Text lines of a PDF (one list entry per printed line) or a text file."""
+    source = Path(path)
+    if not source.is_file():
+        raise StatementError(f"file not found: {source}")
+    if source.suffix.lower() != ".pdf":
+        text = source.read_text(encoding="utf-8-sig")
+        return _paginate(text.split("\f"))
+    try:
+        from pypdf import PdfReader
+        from pypdf.errors import PdfReadError
+    except ImportError as exc:
+        raise StatementError(
+            "reading PDFs needs the 'pdf' extra: uv sync --extra pdf "
+            "(or pip install 'personal-finance-agent[pdf]')"
+        ) from exc
+    try:
+        reader = PdfReader(str(source))
+        if reader.is_encrypted:
+            raise StatementError("the PDF is password-protected; save an unlocked copy first")
+        pages = []
+        for page in reader.pages:
+            try:
+                pages.append(page.extract_text(extraction_mode="layout") or "")
+            except Exception:  # noqa: BLE001 - some pages break layout mode
+                pages.append(page.extract_text() or "")
+    except PdfReadError as exc:
+        raise StatementError(f"could not read the PDF: {exc}") from exc
+    if not any(page.strip() for page in pages):
+        raise StatementError("the PDF has no text layer (probably a scan); OCR is not supported")
+    return _paginate(pages)
+
+
+def _paginate(pages: list[str]) -> list[Line]:
+    return [
+        Line(page_number, line_number, text)
+        for page_number, page in enumerate(pages, 1)
+        for line_number, text in enumerate(page.splitlines(), 1)
+    ]
+
+
+def merchant_from_description(description: str) -> str:
+    """Best-effort merchant name: drop card-network prefixes and trailing refs."""
+    cleaned = _TRAILING_REF.sub("", _NOISE_PREFIX.sub("", description.strip())).strip(" -*")
+    return cleaned or description.strip()
+
+
+@dataclass(slots=True)
+class ImportResult:
+    source: str
+    reconciliation: Reconciliation
+    currency: str
+    rows: list[dict[str, str]]
+
+    def to_csv(self) -> str:
+        buffer = io.StringIO()
+        writer = csv.DictWriter(buffer, fieldnames=list(REQUIRED_COLUMNS), lineterminator="\n")
+        writer.writeheader()
+        writer.writerows(self.rows)
+        return buffer.getvalue()
+
+    def write_csv(self, path: str | Path) -> Path:
+        target = Path(path)
+        target.write_text(self.to_csv(), encoding="utf-8")
+        return target
+
+    def report(self) -> dict[str, object]:
+        """JSON-safe summary of what was found and whether it reconciles."""
+        r = self.reconciliation
+
+        def money(value):
+            return None if value is None else str(value)
+
+        return {
+            "source": self.source,
+            "status": r.status.value,
+            "reconciled": r.ok,
+            "account_type": r.account_type,
+            "currency": self.currency,
+            "date_order": r.date_order,
+            "transactions": len(r.rows),
+            "opening_balance": money(r.opening),
+            "closing_balance": money(r.closing),
+            "computed_closing_balance": money(r.computed_closing),
+            "total_out": money(r.total_out),
+            "total_in": money(r.total_in),
+            "checks": [
+                {"name": c.name, "passed": c.passed, "detail": c.detail, "page": c.page, "line": c.line}
+                for c in r.checks
+            ],
+            "issues": list(r.issues),
+            "notes": list(r.notes),
+        }
+
+
+def import_lines(lines: list[Line], *, source_name: str = "statement", currency: str | None = None,
+                 date_order: str | None = None, year: int | None = None,
+                 account_type: str | None = None) -> ImportResult:
+    """Parse and reconcile statement lines; see :func:`import_statement`."""
+    if date_order not in {None, "dmy", "mdy"}:
+        raise ValueError("date_order must be 'dmy' or 'mdy'")
+    if account_type not in {None, "bank", "card"}:
+        raise ValueError("account_type must be 'bank' or 'card'")
+    statement = parse_lines(lines)
+    if not statement.rows:
+        raise StatementError("no transaction rows found (rows must start with a date and end with an amount)")
+    resolved_currency = (currency or statement.currency or "").upper()
+    if not re.fullmatch(r"[A-Z]{3}", resolved_currency):
+        raise StatementError("the statement does not state its currency; pass currency= (CLI: --currency)")
+
+    reconciliation = reconcile(statement, date_order=date_order, year=year, account_type=account_type)
+    reconciliation.currency = resolved_currency
+    reconciliation.notes.append("merchant names are derived from transaction descriptions")
+
+    stem = re.sub(r"[^A-Za-z0-9]+", "-", Path(source_name).stem).strip("-") or "statement"
+    rows = [
+        {
+            "transaction_id": f"{stem}-p{row.page}l{row.line}",
+            "date": row.date.isoformat(),
+            "description": row.description or "(no description)",
+            "merchant": merchant_from_description(row.description),
+            "amount": f"{row.amount:.2f}",
+            "direction": row.direction.value,
+            "category": "",
+            "currency": resolved_currency,
+        }
+        for row in reconciliation.rows
+    ]
+    return ImportResult(source_name, reconciliation, resolved_currency, rows)
+
+
+def import_statement(path: str | Path, *, currency: str | None = None, date_order: str | None = None,
+                     year: int | None = None, account_type: str | None = None) -> ImportResult:
+    """Read, parse and reconcile a statement file.
+
+    ``currency`` (ISO code), ``date_order`` (``"dmy"``/``"mdy"``), ``year``
+    (for dates printed without one) and ``account_type`` (``"bank"``/``"card"``)
+    override what is detected from the statement.
+    """
+    lines = read_statement_lines(path)
+    return import_lines(lines, source_name=Path(path).name, currency=currency,
+                        date_order=date_order, year=year, account_type=account_type)

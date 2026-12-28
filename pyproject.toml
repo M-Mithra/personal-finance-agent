@@ -14,14 +14,18 @@ dependencies = []
 gemini = [
     "google-genai>=2.23.0",
 ]
+pdf = [
+    "pypdf>=5",
+]
 
 [project.scripts]
 personal-finance-agent = "personal_finance_agent.cli:main"
 
 [dependency-groups]
-# Installed by `uv sync` / `uv run` so the Gemini adapter's unit tests run.
+# Installed by `uv sync` / `uv run` so the Gemini adapter and PDF import tests run.
 dev = [
     "google-genai>=2.23.0",
+    "pypdf>=5",
 ]
 
 [build-system]
