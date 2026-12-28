@@ -203,7 +203,7 @@ Run the full test suite (offline, deterministic, no model needed):
 uv run python -m unittest discover -s tests
 ```
 
-Current test suite: **415 tests, all passing** (2 live-provider tests skipped by default). LLM-loop and CLI tests use the scripted `FakeLLMClient`.
+Current test suite: **550 tests: 548 pass, 2 skipped** (the live-provider tests, off by default). LLM-loop and CLI tests use the scripted `FakeLLMClient`.
 
 Live provider tests call real models and only run when you opt in:
 
