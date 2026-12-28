@@ -77,6 +77,8 @@ Exit codes: `0` answered or asked for clarification, `1` the file or setup can't
 - If it asks for `--currency`, `--date-order dmy|mdy`, `--year`, or `--account-type card`, ask the user rather than guessing (for example, whether `03/04` means 3 April or March 4).
 - Read the `note` lines aloud to the user: rows marked as transfers or refunds from their wording, and any direction taken from the balance.
 
+Some banks hide a second copy of the text whose amounts differ from the printed ones, so copying from the PDF gives wrong numbers. The tool detects this and reads the printed page with the Mac's own text recognition (needs macOS with the Command Line Tools), then checks it like any other statement. Never read the amounts from such a PDF yourself.
+
 Scanned (image-only) PDFs and password-protected PDFs are not supported; the tool says so. Ask the user for a downloadable statement or a CSV export instead.
 
 ## Converting a bank export
