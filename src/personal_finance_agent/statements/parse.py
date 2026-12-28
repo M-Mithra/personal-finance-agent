@@ -246,7 +246,8 @@ _CARD_HINTS = re.compile(
     re.IGNORECASE,
 )
 _CURRENCY_LINE = re.compile(r"\bcurrency\b\W*(?P<code>[A-Z]{3})\b", re.IGNORECASE)
-_PAGE_FOOTER = re.compile(r"^\s*(page\s+\d+(\s+of\s+\d+)?|(statement|account)\s+summary\W*)\s*$", re.IGNORECASE)
+_PAGE_FOOTER = re.compile(r"^\s*(page\s+\d+(\s+of\s+\d+)?|(statement|account)\s+summary\W*"
+                          r"|\d{4}[x*]{4,}\d{4})\s*$", re.IGNORECASE)  # the last one heads a card's rows
 _YEAR = re.compile(r"\b(19|20)\d{2}\b")
 _SYMBOL_CURRENCY = {"€": "EUR", "£": "GBP", "₹": "INR"}
 

@@ -76,6 +76,7 @@ Exit codes: `0` answered or asked for clarification, `1` the file or setup can't
 - **PARTIAL / UNVERIFIED:** the statement doesn't print enough balances to prove the total. Tell the user, and only continue if they accept that.
 - If it asks for `--currency`, `--date-order dmy|mdy`, `--year`, or `--account-type card`, ask the user rather than guessing (for example, whether `03/04` means 3 April or March 4).
 - Read the `note` lines aloud to the user: rows marked as transfers or refunds from their wording, and any direction taken from the balance.
+- If a note says a purchase was **converted to instalments**, tell the user: spending then counts what was billed (instalment, interest, tax), not the full price of that purchase.
 
 Some banks hide a second copy of the text whose amounts differ from the printed ones, so copying from the PDF gives wrong numbers. The tool detects this and reads the printed page with the Mac's own text recognition (needs macOS with the Command Line Tools), then checks it like any other statement. Never read the amounts from such a PDF yourself.
 

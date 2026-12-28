@@ -12,7 +12,7 @@ from pypdf import PdfReader
 
 from personal_finance_agent.statements import ReconciliationStatus, StatementError, import_lines, import_statement
 from personal_finance_agent.statements import importer, printed
-from personal_finance_agent.statements.parse import Line
+from personal_finance_agent.statements.parse import Line, trailing_amounts
 
 # (x, y, text) as printed: a side panel, a summary box, and the transactions.
 PANEL = [(40, 700, "Total Amount due"), (44, 685, "4,310.50"), (40, 660, "Minimum Amount due"), (44, 645, "220.00")]
@@ -127,6 +127,73 @@ class TestHiddenCopy(unittest.TestCase):
     def test_worked_example_on_a_later_page_is_ignored(self) -> None:
         extra = [Line(2, 1, "3    Closing Balance    9,999.00"), Line(2, 2, "Total Amount Due"), Line(2, 3, "5,000.00")]
         self._check(import_lines(_lines() + extra, currency="INR"))
+
+
+class TestInstalments(unittest.TestCase):
+    """A purchase converted to instalments counts as what is billed."""
+
+    HEAD = ["Credit card statement  Currency: INR",
+            "Previous Balance    Purchases / Charges    Cash Advances    Payments / Credits",
+            "{opening}           {out}                  0.00             {credits}",
+            "Total Amount due", "{closing}",
+            "Date        SerNo.       Transaction Details             Reward Points   Amount",
+            "4000XXXXXXXX0001"]
+    PURCHASE = "17/10/2026  10000000001  PHONEWORLD* MOBILE PUNE          300   60,000.00"
+    CREDIT = "18/10/2026  10000000002  PHONEWORLD* MOBILE PUNE          -300  60,000.00 CR"
+    PRINCIPAL = "18/10/2026  10000000003  Principal Amount Amortization - <1/12>PHONEWORLD* MOBILE   0   4,700.00"
+    INTEREST = "18/10/2026  10000000004  Interest Amount Amortization - <1/12>PHONEWORLD* MOBILE    0   800.00"
+    GROCER = "20/10/2026  10000000005  GREEN GROCER PUNE                2     1,000.00"
+
+    def _import(self, *rows: str):
+        amounts = [trailing_amounts(row)[0][0] for row in rows if row[:2].isdigit() and "/" in row[:3]]
+        credits = sum((m.value for m in amounts if m.marker), Decimal("0"))
+        out = sum((m.value for m in amounts if not m.marker), Decimal("0"))
+        values = {"opening": "70,000.00", "out": f"{out:,.2f}", "credits": f"{credits:,.2f}",
+                  "closing": f"{Decimal('70000') + out - credits:,.2f}"}
+        text = [line.format(**values) for line in self.HEAD] + list(rows)
+        result = import_lines([Line(1, n, line) for n, line in enumerate(text, 1)])
+        r = result.reconciliation
+        self.assertEqual(r.status, ReconciliationStatus.RECONCILED, [c.detail for c in r.checks if not c.passed])
+        return result
+
+    def _spent(self, result) -> Decimal:
+        return sum((Decimal(r["amount"]) for r in result.rows if r["direction"] == "expense"), Decimal("0"))
+
+    def _noted(self, result) -> int:
+        return sum(note.startswith("converted to instalments") for note in result.reconciliation.notes)
+
+    def test_purchase_and_its_credit_are_left_out(self) -> None:
+        result = self._import(self.PURCHASE, self.CREDIT, self.PRINCIPAL, self.INTEREST, self.GROCER)
+        self.assertEqual(self._spent(result), Decimal("6500.00"))
+        self.assertEqual([r["direction"] for r in result.rows][:2], ["transfer", "transfer"])
+        self.assertEqual(self._noted(result), 1)
+        self.assertEqual(len(result.rows), 5)
+
+    def test_anything_less_than_an_exact_match_is_unchanged(self) -> None:
+        cases = {
+            "no instalment": (self.PURCHASE, self.CREDIT, self.GROCER),
+            "partial credit": (self.PURCHASE, self.CREDIT.replace("60,000", "59,000"), self.PRINCIPAL),
+            "other shop": (self.PURCHASE, self.CREDIT.replace("PHONEWORLD*", "TABLETLAND*"), self.PRINCIPAL),
+            "instalment of another shop": (self.PURCHASE, self.CREDIT,
+                                           self.PRINCIPAL.replace("PHONEWORLD*", "TABLETLAND*")),
+            "credit before purchase": (self.CREDIT.replace("18/10", "16/10"), self.PURCHASE, self.PRINCIPAL),
+        }
+        for name, rows in cases.items():
+            with self.subTest(name):
+                result = self._import(*rows)
+                self.assertEqual(self._noted(result), 0)
+                self.assertGreaterEqual(self._spent(result), Decimal("60000.00"))
+                self.assertIn("refund", [r["direction"] for r in result.rows])
+
+    def test_one_credit_cancels_one_purchase(self) -> None:
+        second = self.PURCHASE.replace("10000000001", "10000000009")
+        result = self._import(self.PURCHASE, second, self.CREDIT, self.PRINCIPAL)
+        self.assertEqual(self._spent(result), Decimal("64700.00"))
+        self.assertEqual(self._noted(result), 1)
+
+    def test_card_number_heading_is_not_part_of_a_name(self) -> None:
+        result = self._import(self.GROCER, "4000XXXXXXXX0002", self.INTEREST)
+        self.assertEqual(result.rows[0]["merchant"], "GREEN GROCER PUNE")
 
 
 if __name__ == "__main__":

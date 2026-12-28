@@ -16,15 +16,18 @@ import csv
 import io
 import logging
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from ..data import REQUIRED_COLUMNS
+from ..models import Direction
 from .parse import Line, StatementError, parse_lines
 from .printed import has_hidden_copy, read_printed_pages
 from .reconcile import Reconciliation, reconcile
 
 __all__ = ["ImportResult", "import_lines", "import_statement", "read_statement_lines"]
+
+INSTALMENT_NOTE = "converted to instalments"
 
 _NOISE_PREFIX = re.compile(
     r"^(pos|card purchase|debit card( purchase)?|visa|mastercard|contactless|ach|"
@@ -173,6 +176,43 @@ class ImportResult:
         }
 
 
+_PRINCIPAL = re.compile(r"\bprincipal\b.*?\d+/\d+>?\s*(?P<shop>\S.*)", re.IGNORECASE)
+
+
+def _set_aside_instalment_conversions(reconciliation: Reconciliation) -> None:
+    """Count a purchase turned into instalments once, as it is billed.
+
+    The bank charges the purchase, cancels it with an equal credit, and bills
+    instalments ("Principal Amount Amortization - <1/12>SHOP"). Counting the
+    purchase and the instalments would count the money twice, so the purchase
+    and its credit are both marked as transfers. That needs an exact match:
+    same payee, same amount, credit not earlier, and an instalment for that
+    payee on the statement. Each credit cancels one purchase, with a note.
+    """
+    def key(text: str) -> str:
+        return re.sub(r"[^a-z0-9]", "", text.lower())
+
+    rows = reconciliation.rows
+    shops = [key(m.group("shop")) for m in (_PRINCIPAL.search(r.description) for r in rows) if m]
+    shops = [shop for shop in shops if len(shop) >= 4]
+    for i, credit in enumerate(rows):
+        payee = key(merchant_from_description(credit.description))
+        if (credit.direction is not Direction.REFUND or not credit.amount
+                or not any(payee.startswith(shop) for shop in shops)):
+            continue
+        for j, charge in enumerate(rows):
+            if (charge.direction is Direction.EXPENSE and charge.amount == credit.amount
+                    and charge.date <= credit.date
+                    and key(merchant_from_description(charge.description)) == payee):
+                rows[i] = replace(credit, direction=Direction.TRANSFER)
+                rows[j] = replace(charge, direction=Direction.TRANSFER)
+                reconciliation.notes.append(
+                    f"{INSTALMENT_NOTE}: the purchase of {charge.amount} on page {charge.page} line {charge.line} "
+                    f"({charge.description!r}) and the credit cancelling it are left out of spending; "
+                    "the instalments, interest and tax billed are counted")
+                break
+
+
 def import_lines(lines: list[Line], *, source_name: str = "statement", currency: str | None = None,
                  date_order: str | None = None, year: int | None = None,
                  account_type: str | None = None) -> ImportResult:
@@ -190,6 +230,8 @@ def import_lines(lines: list[Line], *, source_name: str = "statement", currency:
 
     reconciliation = reconcile(statement, date_order=date_order, year=year, account_type=account_type)
     reconciliation.currency = resolved_currency
+    if reconciliation.account_type == "card":
+        _set_aside_instalment_conversions(reconciliation)
     reconciliation.notes.append("merchant names are derived from transaction descriptions")
 
     stem = re.sub(r"[^A-Za-z0-9]+", "-", Path(source_name).stem).strip("-") or "statement"
