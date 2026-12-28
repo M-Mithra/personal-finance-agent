@@ -269,11 +269,14 @@ def _header_columns(text: str) -> dict[str, int]:
     return columns
 
 
+_AMOUNT_DUE = re.compile(r"total amount due", re.IGNORECASE)
 _SUMMARY_LABELS = (
     ("opening", re.compile(r"(opening|beginning|previous|starting) bal(ance)?\.?", re.IGNORECASE)),
     ("closing", re.compile(r"(closing|ending|new) bal(ance)?\.?", re.IGNORECASE)),
-    ("out", re.compile(r"(total )?(debits?|withdrawals?)( amt\.?| amount)?", re.IGNORECASE)),
-    ("in", re.compile(r"(total )?(credits?|deposits?)( amt\.?| amount)?", re.IGNORECASE)),
+    ("closing", _AMOUNT_DUE),
+    ("out", re.compile(r"(total )?(debits?|withdrawals?)( amt\.?| amount)?"
+                       r"|purchases ?/ ?charges|cash advances?", re.IGNORECASE)),
+    ("in", re.compile(r"(total )?(credits?|deposits?)( amt\.?| amount)?|payments ?/ ?credits", re.IGNORECASE)),
 )
 
 
@@ -287,7 +290,7 @@ def _stacked_summary(labels: str, values: str) -> list[tuple[str, Money]]:
     kinds = [next((kind for kind, pattern in _SUMMARY_LABELS if pattern.fullmatch(name)), None)
              for name in names]
     tokens = [(m.group(), m.start(), m.end()) for m in re.finditer(r"\S+", values)]
-    if len(names) < 2 or len(tokens) != len(names) or not {"opening", "closing"} & set(kinds):
+    if (len(names) < 2 and not _AMOUNT_DUE.fullmatch(names[0])) or len(tokens) != len(names) or not {"opening", "closing"} & set(kinds):
         return []
     pairs: list[tuple[str, Money]] = []
     for kind, (token, start, end) in zip(kinds, tokens):
@@ -326,7 +329,7 @@ def parse_lines(lines: list[Line]) -> ParsedStatement:
     last_row: RawRow | None = None
     last_row_position: tuple[int, int] | None = None
     seen_opening = False
-    has_value_date = False
+    has_value_date = has_points = False
     pending_description = ""    # first narration line printed above its row
     skip: int | None = None     # index of a summary value line already read
 
@@ -352,19 +355,26 @@ def parse_lines(lines: list[Line]) -> ParsedStatement:
             statement.currency = currency.group("code").upper()
 
         summary = _stacked_summary(text, following.text) if following else []
+        if len(summary) == 1 and statement.rows:
+            summary = []  # "Total Amount Due" in the small print's worked examples
         if summary:
+            for flow in ("out", "in"):  # "Purchases" and "Cash advances" are both money out
+                parts = [money for kind, money in summary if kind == flow]
+                if parts:
+                    total = replace(parts[0], value=sum((m.value for m in parts), Decimal("0")))
+                    statement.totals.append(PrintedTotal(flow, total, following.page, following.number))
             for kind, money in summary:
                 if kind in {"out", "in"}:
-                    statement.totals.append(PrintedTotal(kind, money, following.page, following.number))
-                else:
-                    statement.balances.append(BalanceMark(kind, money, following.page, following.number,
-                                                          "start" if kind == "opening" else "end"))
-                    seen_opening = seen_opening or kind == "opening"
+                    continue
+                statement.balances.append(BalanceMark(kind, money, following.page, following.number,
+                                                      "start" if kind == "opening" else "end"))
+                seen_opening = seen_opening or kind == "opening"
             last_row, skip = None, index + 1
             continue
 
         if _is_header(text):
             statement.columns = _header_columns(text) or statement.columns
+            has_points = bool(re.search(r"\b(reward|points)\b", text, re.IGNORECASE))
             has_value_date = bool(re.search(r"\bvalue\s+(date|dt)\b", text, re.IGNORECASE))
             last_row = None
             continue
@@ -404,6 +414,8 @@ def parse_lines(lines: list[Line]) -> ParsedStatement:
                 rest = rest.lstrip()[second[1]:]
             if has_value_date:
                 rest = _VALUE_DATE.sub("", rest)
+            if has_points:  # "SerNo." before the details, reward points after them
+                rest = re.sub(r"^\s*\d{9,}\s+|\s+-?\d{1,6}\s*$", "", rest)
             description = " ".join(f"{pending_description} {rest}".split())
             pending_description = ""
             row = RawRow(line.page, line.number, token, description, amounts, None, statement.columns)
@@ -448,6 +460,11 @@ def _place_summary_balances(statement: ParsedStatement) -> None:
         return
     first = (statement.rows[0].page, statement.rows[0].line)
     last = (statement.rows[-1].page, statement.rows[-1].line)
+    # With both balances in the summary box, a "balance" on a later page that
+    # has no transactions is small print (a worked example), not this account.
+    boxed = {mark.kind for mark in statement.balances if mark.applies}
+    if {"opening", "closing"} <= boxed:
+        statement.balances = [m for m in statement.balances if m.applies or m.page <= last[0]]
     for index, mark in enumerate(statement.balances):
         place = (mark.page, mark.line)
         if mark.kind == "closing" and place < first:

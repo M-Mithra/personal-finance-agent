@@ -14,12 +14,14 @@ from __future__ import annotations
 
 import csv
 import io
+import logging
 import re
 from dataclasses import dataclass
 from pathlib import Path
 
 from ..data import REQUIRED_COLUMNS
 from .parse import Line, StatementError, parse_lines
+from .printed import has_hidden_copy, read_printed_pages
 from .reconcile import Reconciliation, reconcile
 
 __all__ = ["ImportResult", "import_lines", "import_statement", "read_statement_lines"]
@@ -48,12 +50,18 @@ def read_statement_lines(path: str | Path) -> list[Line]:
             "reading PDFs needs the 'pdf' extra: uv sync --extra pdf "
             "(or pip install 'personal-finance-agent[pdf]')"
         ) from exc
+    logging.getLogger("pypdf").setLevel(logging.ERROR)  # font warnings bury the report
     try:
         reader = PdfReader(str(source))
         if reader.is_encrypted:
             raise StatementError("the PDF is password-protected; save an unlocked copy first")
         pages = []
-        for page in reader.pages:
+        hidden = [number for number, page in enumerate(reader.pages, 1) if has_hidden_copy(page)]
+        printed = read_printed_pages(source, hidden) if hidden else {}
+        for number, page in enumerate(reader.pages, 1):
+            if number in printed:
+                pages.append("\n".join(printed[number]))
+                continue
             try:
                 pages.append(page.extract_text(extraction_mode="layout") or "")
             except Exception:  # noqa: BLE001 - some pages break layout mode
@@ -62,7 +70,18 @@ def read_statement_lines(path: str | Path) -> list[Line]:
         raise StatementError(f"could not read the PDF: {exc}") from exc
     if not any(page.strip() for page in pages):
         raise StatementError("the PDF has no text layer (probably a scan); OCR is not supported")
-    return _paginate(pages)
+    lines = _paginate(pages)
+    if hidden and _uses_rupee_font(reader):
+        lines.insert(0, Line(1, 0, "Currency: INR"))  # the symbol is a font glyph, not text
+    return lines
+
+
+def _uses_rupee_font(reader) -> bool:
+    for page in reader.pages:
+        fonts = (page.get("/Resources") or {}).get("/Font") or {}
+        if any("rupee" in str(font.get_object().get("/BaseFont", "")).lower() for font in fonts.values()):
+            return True
+    return False
 
 
 def _paginate(pages: list[str]) -> list[Line]:
@@ -93,7 +112,7 @@ def _rail_payee(description: str) -> str | None:
     for part in re.split(r"[-/]", text[match.end():]):
         part = re.sub(r"\s+\d{6,}\b.*", "", part.strip())  # a reference-number column
         if part and "@" not in part and not _RAIL_CODE.fullmatch(part):
-            return part
+            return re.sub(r"\s+IN$", "", part)  # country code on card statements
     return None
 
 
