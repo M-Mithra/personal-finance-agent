@@ -114,9 +114,11 @@ export function answerLines(text: string, rows: Row[], currency: string | null):
   };
   const lines = text.replace(/\*\*|`/g, "").split(/\n+/).map((l) => l.trim()).filter(Boolean);
   if (rows.length < 3) return { lines, listed: false };
-  const items = lines.filter((l) => ITEM.test(l));
+  const bare = lines.filter((l) => onlyRows(l, 1)).length >= 3; // a list without bullets, one row a line
+  const isItem = (l: string) => ITEM.test(l) || (bare && onlyRows(l, 1));
+  const items = lines.filter(isItem);
   if (items.length > 0) {
-    return items.every((l) => onlyRows(l, 1)) ? { lines: lines.filter((l) => !ITEM.test(l)), listed: true } : { lines, listed: false };
+    return items.every((l) => onlyRows(l, 1)) ? { lines: lines.filter((l) => !isItem(l)), listed: true } : { lines, listed: false };
   }
   let listed = false;
   const kept = lines.map((line) => line.split(/(?<=[.:])\s+(?=[A-Z\d])/).filter((sentence) => {
