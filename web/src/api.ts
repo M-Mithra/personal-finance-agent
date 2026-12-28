@@ -52,6 +52,12 @@ export const api = {
       body: file,
     });
   },
+  payee: (payee: string, kind: "own" | "spending" | "forget") =>
+    request<Dataset>("/api/payees", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ payee, kind }),
+    }),
   ask: (question: string, provider: string | null) =>
     request<Answer>("/api/ask", {
       method: "POST",

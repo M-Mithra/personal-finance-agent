@@ -37,6 +37,7 @@ from personal_finance_agent.runtime.tools import (
     execute_tool,
     tool_for,
 )
+from personal_finance_agent.runtime.response import _span
 from personal_finance_agent.runtime.understanding import (
     CATEGORY_SYNONYMS,
     DEFAULT_YEAR,
@@ -83,6 +84,27 @@ class TestUnderstanding(unittest.TestCase):
         result = understand("Why did my spending increase in September?")
         self.assertEqual(result.intent, Intent.SPENDING_CHANGE_EXPLANATION)
         self.assertEqual(result.intent_status, IntentStatus.RECOGNIZED)
+
+    def test_whole_year_means_that_years_months_in_the_data(self) -> None:
+        months = ("2025-11", "2025-12", "2026-01", "2026-02", "2026-03")
+        def periods(request: str) -> list[str]:
+            return [p.label for p in understand(request, 2026, (), months).periods]
+        for request in ("How much did I spend in 2026?", "Total spending for the whole year 2026",
+                        "What did I spend over the whole of 2026?"):
+            self.assertEqual(periods(request), ["2026-01", "2026-02", "2026-03"], request)
+        self.assertEqual(periods("How much did I spend in 2025?"), ["2025-11", "2025-12"])
+        self.assertEqual(periods("How much did I spend in March 2026?"), ["2026-03"])
+        for request in ("How much did I spend in 2024?", "Compare 2025 and 2026",
+                        "Did I spend more in 2025 or in 2026?", "Why did my spending go up in 2026?",
+                        "What were my top merchants in 2026?"):
+            result = understand(request, 2026, (), months)
+            self.assertEqual(result.intent_status, IntentStatus.AMBIGUOUS, request)
+
+    def test_long_runs_of_months_are_shortened_but_gaps_are_named(self) -> None:
+        months = understand("spending from November 2025 to February 2026", 2026).periods
+        self.assertEqual(_span(list(months)), "from 2025-11 to 2026-02")
+        self.assertEqual(_span(list(months[:2])), "in 2025-11 and 2025-12")
+        self.assertEqual(_span([months[0], months[2], months[3]]), "in 2025-11, 2026-01 and 2026-02")
 
     def test_unsupported_request(self) -> None:
         result = understand("What is the meaning of life?")

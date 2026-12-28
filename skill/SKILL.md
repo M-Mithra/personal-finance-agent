@@ -125,6 +125,7 @@ When converting:
 - Changes: "Why did my September spending go up?" It compares with the previous month and lists the categories and merchants that moved most.
 
 - Months together: "How much did I spend in August and September combined?"
+- A whole year: "How much did I spend in 2026?" It adds the months of that year that are in the file, so say which months those are. Lists and comparisons need a month.
 - One shop or category compared: "Did I spend more on groceries in September than in August?"
 - Money check-up: run `checkup --csv FILE --json`, or ask "How much did I save in August?", "What subscriptions do I have?" or "Was I charged twice?" Present findings as things to check: never call a charge fraudulent or tell the user to cancel something.
 

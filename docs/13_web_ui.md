@@ -41,6 +41,7 @@ browser ── React app (static, built by Vite) ──fetch /api/*──▶ htt
 | GET | `/api/dataset` | What is loaded: source, kind, coverage, monthly spending, rejected rows, statement reconciliation report |
 | POST | `/api/dataset/sample` | Load the bundled sample data |
 | POST | `/api/dataset/upload` | Body = raw file bytes, `X-Filename` header, optional `?currency=&date_order=&year=&account_type=`. CSV or reconciled statement → 200 with the dataset; statement that doesn't reconcile → 422 with the full reconciliation report (the current dataset is kept) |
+| POST | `/api/payees` | `{"payee", "kind": "own"\|"spending"\|"forget"}` for a payee in the loaded file. Saves or undoes the answer on this computer → the refreshed dataset. Refused for sample data and unknown payees |
 | GET | `/api/overview?month=YYYY-MM` | Month total, change vs the previous month, categories, merchants, largest expenses, income; each block has its verification trust |
 | POST | `/api/ask` | `{"question", "provider": null\|"ollama"\|"gemini"}` → the agent's answer plus evidence summaries, verification, notes, trajectory, execution ID and duration. Tax questions go to the tax advisor with the last tax inputs (DEC-037) |
 | GET | `/api/tax/packs` | Tax rule packs with law, verification date, status and sources |

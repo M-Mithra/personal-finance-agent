@@ -533,7 +533,7 @@ Each decision record should contain:
 - **Context / Problem:** On a real statement, one transfer to the user's own account was more than half of the reported spending. Nothing in the file shows that.
 - **Alternatives Considered:** Guess from the name or amount (rejected: relatives share names, and a wrong guess hides real spending); let the model decide (rejected: cannot be verified); match both sides across two statements (possible later; needs several files loaded together).
 - **Rationale:** Only the user knows. One question is cheaper than a wrong total.
-- **Consequences:** Names must match exactly apart from case, spacing and punctuation. An answer applies to every payment to or from that payee, both ways. Smaller transfers are not asked about, but can be marked the same way. The web page applies saved answers but does not ask yet.
+- **Consequences:** Names must match exactly apart from case, spacing and punctuation. An answer applies to every payment to or from that payee, both ways. Smaller transfers are not asked about, but can be marked the same way. Several large payments to one payee are one question. The web page asks too, and its answer can be undone there.
 - **Related Documentation:** `tests/test_own_accounts.py`
 
 ## 5. Decisions by Engineering Area
@@ -620,6 +620,7 @@ TBD items are not decisions. They remain open until a later requirement, impleme
 | 2026-12-29 | Card instalments (skill 0.2.4): a purchase cancelled by an equal credit and billed as instalments is left out of spending, with a note; card-number headings no longer join payee names. | On a real statement the full purchase and its first instalment were both counted as spending. | DEC-032 |
 | 2026-12-29 | Savings statements (skill 0.2.5): "0" in an empty column, currency from the account table, opening balance lines with text printed over them, star-separated NEFT narrations, and card-safety warnings no longer mistaken for a card statement. | A second real statement was refused. | DEC-032 |
 | 2026-12-29 | Own-account transfers (skill 0.2.6): question about unusually large payments, saved answers, `payees` command. | A transfer between the user's own accounts was counted as spending. | DEC-042 |
+| 2026-12-29 | Web page questions and whole years (skill 0.2.7): the page asks whether large payments went to the user's own account (`POST /api/payees`, with undo); one question per payee; "in 2026" means that year's months in the data. | Web testing: the page counted an own-account transfer without asking, asked twice about one payee, and did not understand a year. | DEC-042 |
 
 ## 8. Future Decision Areas
 

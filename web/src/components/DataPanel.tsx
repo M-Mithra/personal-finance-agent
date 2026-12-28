@@ -54,6 +54,39 @@ function StatementFailure({ message, report }: { message: string; report?: State
   );
 }
 
+type Answer = (payee: string, kind: "own" | "spending" | "forget") => void;
+
+function PayeeQuestions({ dataset, busy, onAnswer }: { dataset: Dataset; busy: boolean; onAnswer: Answer }) {
+  const { questions_for_user: questions, own_payees: own } = dataset;
+  if (dataset.kind === "sample" || (questions.length === 0 && own.length === 0)) return null;
+  return (
+    <Card title="Your own accounts" subtitle="Money you move to yourself is not spending">
+      <div className="payee-list">
+        {questions.map((q) => (
+          <div className="alert alert-warn" key={`${q.payee}-${q.currency}`}>
+            <div className="alert-title"><Icon.Alert size={16} />Is this your own account?</div>
+            <p>
+              <strong>{money(q.amount, q.currency)}</strong> went to <strong>{q.payee}</strong>{" "}
+              {q.payments === "1" ? `on ${longDate(q.date)}` : `in ${q.payments} payments, the latest on ${longDate(q.date)}`}.
+              {" "}That is {q.percent_of_spending}% of the spending in this file, and it is counted as spending for now.
+            </p>
+            <div className="payee-actions">
+              <button type="button" className="button" disabled={busy} onClick={() => onAnswer(q.payee, "own")}>My own account</button>
+              <button type="button" className="button" disabled={busy} onClick={() => onAnswer(q.payee, "spending")}>Real spending</button>
+            </div>
+          </div>
+        ))}
+        {own.map((payee) => (
+          <div className="payee-own" key={payee}>
+            <span><strong>{payee}</strong> is your own account, so it is left out of spending and income.</span>
+            <button type="button" className="button button-ghost" disabled={busy} aria-label={`Undo for ${payee}`} onClick={() => onAnswer(payee, "forget")}>Undo</button>
+          </div>
+        ))}
+      </div>
+    </Card>
+  );
+}
+
 export function DataPanel({ dataset, onLoaded }: { dataset: Dataset | null; onLoaded: (dataset: Dataset) => void }) {
   const input = useRef<HTMLInputElement>(null);
   const [over, setOver] = useState(false);
@@ -98,6 +131,8 @@ export function DataPanel({ dataset, onLoaded }: { dataset: Dataset | null; onLo
           <div className="skeleton" style={{ height: 120 }} />
         )}
       </Card>
+
+      {dataset && <PayeeQuestions dataset={dataset} busy={busy} onAnswer={(payee, kind) => void run(() => api.payee(payee, kind))} />}
 
       {statement && (
         <Card title="Statement check" subtitle="Every row proven against the printed balances">

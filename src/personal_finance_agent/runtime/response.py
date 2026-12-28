@@ -405,21 +405,30 @@ def _describe_combined(state: AgentState, results: list[object]) -> list[str]:
         return [f"Spending on {name} {verb} by {_format_amount(abs(amount), after.currency)} {labels}."]
     if state.intent is Intent.SPENDING_SUMMARY:
         total = combined_total(results)
-        lead = "You spent {amount} in {months} combined."
+        lead = "You spent {amount} {months} combined."
         used = [result for result in results if result.status is ResultStatus.SUCCESS]
     elif state.intent is Intent.MERCHANT_ANALYSIS and state.subject:
         used, total = _named_total(state)
-        lead = f'You spent {{amount}} under "{state.subject}" in {{months}} combined.'
+        lead = f'You spent {{amount}} under "{state.subject}" {{months}} combined.'
     elif state.intent is Intent.CATEGORY_ANALYSIS and state.categories:
         used, total = _named_total(state)
         names = _join([category.capitalize() for _, category in state.categories])
-        lead = f"You spent {{amount}} on {names} in {{months}} combined."
+        lead = f"You spent {{amount}} on {names} {{months}} combined."
     else:
         return []
     if total is None:
         return []
-    months = _join([_period_label(result.period) for result in used])
-    return [lead.format(amount=_format_amount(total, used[0].currency), months=months)]
+    return [lead.format(amount=_format_amount(total, used[0].currency),
+                        months=_span([result.period for result in used]))]
+
+
+def _span(periods: list) -> str:
+    """"in A and B", or "from A to C" for three or more months in a row."""
+    labels = [_period_label(period) for period in periods]
+    numbers = [period.start.year * 12 + period.start.month for period in periods]
+    if len(labels) > 2 and numbers == list(range(numbers[0], numbers[0] + len(numbers))):
+        return f"from {labels[0]} to {labels[-1]}"
+    return f"in {_join(labels)}"
 
 
 def _named_total(state: AgentState) -> tuple[list[object], Decimal | None]:

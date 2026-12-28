@@ -107,6 +107,14 @@ class TestOwnAccounts(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("cannot be read", err)
 
+    def test_several_large_payments_to_one_payee_are_one_question(self) -> None:
+        with self.csv.open("a", encoding="utf-8") as file:
+            file.write("BIG2,2025-11-19,UPI/DR/3/ASHA EXAMPLE,Asha Example,17600.00,expense,,INR\n")
+        [question] = load_transactions(self.csv).questions
+        self.assertEqual((question.payments, question.amount, question.date),
+                         (2, Decimal("36000.00"), "2025-11-19"))
+        self.assertIn("in 2 payments (latest 2025-11-19)", self._run("payees", "--csv", str(self.csv))[1])
+
     def test_sample_data_is_never_changed(self) -> None:
         self._run("payees", "--own", "Metro Apartments")
         self.assertEqual(load_transactions(None).own_transfers, 0)

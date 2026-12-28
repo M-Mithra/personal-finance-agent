@@ -405,14 +405,15 @@ def answer_checkup(question: str, transactions: Sequence[Transaction], topic: st
         AgentState, ErrorCategory, Intent, IntentStatus, Observation, ResponseStatus, TrajectoryStage,
         VerificationRecord,
     )
-    from .runtime.understanding import default_year_for, understand
+    from .runtime.understanding import default_year_for, months_in, understand
 
     state = AgentState(request=question)
     with track_execution(state, "checkup"):
         state.record(TrajectoryStage.RECEIVED, f"received request: {question!r}")
         state.intent, state.intent_status = Intent.MONEY_CHECKUP, IntentStatus.RECOGNIZED
         state.intent_detail = f"money check-up: {topic}"
-        periods = understand("spending in " + question, default_year_for(transactions)).periods
+        periods = understand("spending in " + question, default_year_for(transactions),
+                             data_months=months_in(transactions)).periods
         state.periods = list(dict.fromkeys(periods))
         state.record(TrajectoryStage.UNDERSTAND, "understand check-up request", topic=topic)
         state.record(TrajectoryStage.EXECUTE, "execute tool 'money_checkup'", tool="money_checkup")
