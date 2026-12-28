@@ -1,4 +1,4 @@
-import type { Answer, Dataset, Health, Overview, StatementReport } from "./types";
+import type { Answer, Dataset, Health, Overview, StatementReport, TaxInputs, TaxPack, TaxProfile, TaxResult } from "./types";
 
 export class ApiError extends Error {
   constructor(
@@ -57,5 +57,15 @@ export const api = {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ question, provider }),
+    }),
+  taxPacks: () => request<TaxPack[]>("/api/tax/packs"),
+  taxStarter: (jurisdiction: string) => request<TaxProfile>(`/api/tax/starter?jurisdiction=${encodeURIComponent(jurisdiction)}`),
+  taxInputs: () => request<TaxInputs | null>("/api/tax/inputs"),
+  taxSample: () => request<{ dataset: Dataset; inputs: TaxInputs }>("/api/tax/sample", { method: "POST" }),
+  taxReport: (inputs: TaxInputs) =>
+    request<TaxResult>("/api/tax/report", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(inputs),
     }),
 };

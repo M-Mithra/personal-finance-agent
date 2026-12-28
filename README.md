@@ -55,6 +55,10 @@ Exit codes: `0` answered or asked a clarifying question, `1` unusable file or co
 
 ![Web UI: an answer with its proof trail and evidence](docs/images/ui-answer.png)
 
+The **Tax** tab prepares a return from a taxpayer profile, your bank data and an optional AIS / 26AS / 1099 / P60 CSV. It shows tax under every option, the return form, deadlines, flags, the AIS match, a sourced computation sheet and lawful savings, and lets you download the workpaper. Press "Try the India example" to see it work.
+
+![Tax tab: the India example](docs/images/ui-tax.png)
+
 The UI source is in [web/](web/) (React + TypeScript). The built app is committed, so Node.js is only needed to change it: `bash scripts/build_web.sh`. Details: [docs/13_web_ui.md](docs/13_web_ui.md).
 
 ### Logging and configuration

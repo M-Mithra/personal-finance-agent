@@ -6,13 +6,16 @@
 // server first, then:
 //
 //   uv run personal-finance-agent serve --port 8765 &
-//   node scripts/ui_screenshots.mjs [--url http://localhost:8765] [--out dir]
+//   node scripts/ui_screenshots.mjs [--url http://localhost:8765] [--out dir] [--only spending|tax]
 //
 // States captured (synthetic sample data only):
 //   1-desktop-answer.png     sample data, a question asked, "Show the work" open
 //   2-desktop-statement-dark.png  reconciled PDF statement loaded, dark theme
 //   3-desktop-failure.png    a statement that doesn't reconcile, uploaded via the file picker
 //   4-phone.png              390px phone emulation, full page
+//   5-tax-desktop.png        Tax tab: India example loaded via the button, a tax question asked
+//   6-tax-full-dark.png      the whole tax review, dark theme, full page
+//   7-tax-phone.png          the tax review at 390px, full page
 // The server is reset to the sample data afterwards.
 
 import { spawn } from "node:child_process";
@@ -104,7 +107,57 @@ async function main() {
     console.log(`wrote ${join(OUT, name)}`);
   };
 
+  const askByTyping = async (question) => {
+    await evaluate(`(() => {
+      const box = document.querySelector('#question');
+      const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set;
+      setter.call(box, ${JSON.stringify(question)});
+      box.dispatchEvent(new Event('input', { bubbles: true }));
+      box.form.requestSubmit();
+    })()`);
+    await waitFor(`document.querySelector('.answer')`, "answer");
+  };
+  const openTax = async (query) => {
+    await send("Page.navigate", { url: `${BASE}/?view=tax&${query}` });
+    await waitFor(`document.querySelector('.tax-sheet') || document.querySelector('.empty .button-primary')`, "tax view");
+    await sleep(300);
+  };
+
   try {
+    if (args.only !== "tax") await spendingStates();
+    if (args.only !== "spending") await taxStates();
+  } finally {
+    await api("/api/dataset/sample", { method: "POST" }).catch(() => {});
+    cdp.close();
+    chrome.kill();
+    await sleep(300);
+    rmSync(profile, { recursive: true, force: true });
+  }
+
+  async function taxStates() {
+    // 5. Press "Try the India example" like a user, then ask a tax question.
+    await api("/api/dataset/sample", { method: "POST" });
+    await viewport(1440, 1000);
+    await openTax("theme=light");
+    await evaluate(`[...document.querySelectorAll('button')].find((b) => b.textContent.includes('Try the India example')).click()`);
+    await waitFor(`document.querySelector('.tax-sheet')`, "tax review");
+    await askByTyping("Which ITR should I file?");
+    await sleep(400);
+    await shot("5-tax-desktop.png");
+
+    // 6. The whole review, dark.
+    await openTax("theme=dark");
+    await waitFor(`document.querySelector('.tax-sheet')`, "tax review");
+    await shot("6-tax-full-dark.png", true);
+
+    // 7. Phone.
+    await viewport(390, 844, true);
+    await openTax("theme=light");
+    await waitFor(`document.querySelector('.tax-sheet')`, "tax review");
+    await shot("7-tax-phone.png", true);
+  }
+
+  async function spendingStates() {
     // 1. Ask a question by typing it, then open "Show the work".
     await api("/api/dataset/sample", { method: "POST" });
     await viewport(1440, 1000);
@@ -142,12 +195,6 @@ async function main() {
     await viewport(390, 844, true);
     await open("?theme=light");
     await shot("4-phone.png", true);
-  } finally {
-    await api("/api/dataset/sample", { method: "POST" }).catch(() => {});
-    cdp.close();
-    chrome.kill();
-    await sleep(300);
-    rmSync(profile, { recursive: true, force: true });
   }
 }
 

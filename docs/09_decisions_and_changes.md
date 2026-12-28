@@ -474,7 +474,7 @@ Each decision record should contain:
 - **Alternatives Considered:** Keep tax out of scope (rejected: the user's explicit direction); let the LLM loop answer tax questions (rejected: unverifiable); route every question mentioning money to tax (rejected: spending questions must stay with the spending agent); allow e-filing on the user's behalf (rejected: an irreversible external action with legal effect).
 - **Rationale:** The project's verification machinery is what makes tax help responsible: exact, independently rechecked figures with sources and stated assumptions, plus a hard line at filing and payments.
 - **Consequences:** DEC-008 is partially superseded (tax computation and preparation now allowed; filing still excluded). SR-003 is amended accordingly. AR-016 still holds for the spending agent: it does not silently extend into tax; the separate advisor answers only questions that are about tax.
-- **Related Documentation:** `docs/14_tax_assistant.md` sections 12-15, `docs/02_requirements.md` (SR-003), `tests/test_tax_advisor.py`
+- **Related Documentation:** `docs/14_tax_assistant.md` sections 12-16, `docs/02_requirements.md` (SR-003), `tests/test_tax_advisor.py`
 
 ## 5. Decisions by Engineering Area
 
@@ -547,6 +547,7 @@ TBD items are not decisions. They remain open until a later requirement, impleme
 | 2026-12-28 | Tax reading of bank data (rules-based tagging, profile derivation with evidence, document requests, undeclared-income flags) and AIS/26AS/W-2/1099/P60 reconciliation with automatic TDS credits; synthetic Indian taxpayer sample (FY 2025-26 bank CSV, profile, AIS) plus US/UK profiles. | Catch what a client forgets and what the tax department will match, before filing. | DEC-035 |
 | 2026-12-28 | Tax compliance: ITR/1040/SA form selection with ruled-out reasons and mandatory-filing tests, dated deadlines, advance-tax plans with s.234B/234C interest (US safe harbor, UK payments on account), severity-ranked compliance flags, and a planner whose savings are exact recomputations with deadlines. | Cover the rest of a CA's pre-filing work: form, dates, interest, risks, and legal savings. | DEC-036 |
 | 2026-12-28 | Tax advisor and CLI: full CA review (`build_tax_report`) with a markdown workpaper, tax intents answered through the agent lifecycle (`answer_tax`, execution mode `tax`), routing in `ask`/`chat`, `personal-finance-agent tax` with sections, `packs` and `init`; scope extended by DEC-037; skill instructions updated; `scripts/demo_tax.sh`. Deterministic eval unchanged (9 pass / 0 fail / 19 review). | Let people use the agent while filing returns, with the same verification guarantees as spending answers. | DEC-037 |
+| 2026-12-28 | Web Tax tab: `/api/tax/packs`, `/starter`, `/inputs`, `/sample`, `/report` (`web/tax_api.py`, inputs in memory only, Origin-checked, 1 MB cap); React Tax view with quick fields and JSON profile, statement CSV, as-of date, the full review and workpaper/JSON downloads; Ask uses the tax inputs; `serve --profile/--reported/--today` pre-fills; `parse_reported` for CSV text; screenshot script covers the tab. | Make the tax assistant usable without the command line. | DEC-033, DEC-037 |
 
 ## 8. Future Decision Areas
 

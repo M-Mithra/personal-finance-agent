@@ -461,8 +461,15 @@ def _cmd_serve(args: argparse.Namespace) -> int:
     if args.host not in {"127.0.0.1", "localhost", "::1"}:
         print(f"Warning: binding to {args.host} exposes your financial data to other machines "
               "on the network. There is no authentication.", file=sys.stderr)
+    from .web.tax_api import TaxInputError, read_inputs_files
+
+    app = AppState(args.config, report, name)
     try:
-        server = create_server(AppState(args.config, report, name), args.host, args.port)
+        app.set_tax_inputs(read_inputs_files(args.profile, args.reported, args.today))
+    except TaxInputError as exc:
+        raise CLIError(str(exc)) from exc
+    try:
+        server = create_server(app, args.host, args.port)
     except OSError as exc:
         raise CLIError(f"could not listen on {args.host}:{args.port}: {exc}") from exc
     url = f"http://{'localhost' if args.host in {'127.0.0.1', '::1'} else args.host}:{server.server_address[1]}/"

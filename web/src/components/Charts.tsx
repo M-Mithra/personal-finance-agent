@@ -87,11 +87,13 @@ export function MonthlyColumns({ data, currency, selected, onSelect }: {
 }
 
 /** Horizontal magnitude bars; one series, value at the tip, details on hover/focus. */
-export function HBars({ items, currency, label }: {
+export function HBars({ items, currency, label, format }: {
   items: { name: string; total: string; detail: string }[];
   currency: string | null;
   label: string;
+  format?: (value: string) => string;
 }) {
+  const show = format ?? ((value: string) => money(value, currency));
   const [tip, setTip] = useState<{ index: number } | null>(null);
   const max = Math.max(...items.map((i) => Number(i.total)), 1);
   return (
@@ -100,17 +102,17 @@ export function HBars({ items, currency, label }: {
         const pct = (Number(item.total) / max) * 100;
         return (
           <div className="hbar" role="listitem" key={item.name} tabIndex={0}
-            aria-label={`${item.name}: ${money(item.total, currency)}, ${item.detail}`}
+            aria-label={`${item.name}: ${show(item.total)}, ${item.detail}`}
             onMouseEnter={() => setTip({ index })} onMouseLeave={() => setTip(null)}
             onFocus={() => setTip({ index })} onBlur={() => setTip(null)}>
             <span className="hbar-label" title={item.name}>{item.name}</span>
             <span className="hbar-track">
               <span className="hbar-fill" style={{ width: `calc((100% - 92px) * ${pct / 100})` }} />
-              <span className="hbar-value">{money(item.total, currency)}</span>
+              <span className="hbar-value">{show(item.total)}</span>
             </span>
             {tip?.index === index && (
               <div className="tooltip" style={{ left: "60%", top: 0 }}>
-                <strong>{money(item.total, currency)}</strong><span>{item.name} · {item.detail}</span>
+                <strong>{show(item.total)}</strong><span>{item.name} · {item.detail}</span>
               </div>
             )}
           </div>
