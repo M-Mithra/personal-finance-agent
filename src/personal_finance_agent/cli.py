@@ -26,9 +26,11 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 from pathlib import Path
 
+from .config import AppConfig, ConfigError, load_config
 from .data import REQUIRED_COLUMNS, DataError, load_csv
 from .models import Direction, Transaction
 from .normalization import normalize_records
+from .observability import configure_logging
 from .runtime.state import AgentState, ResponseStatus
 from .synthetic import SYNTHETIC_CSV_PATH
 from .validation import RejectedRecord, validate_records
@@ -145,7 +147,8 @@ def _create_client(args: argparse.Namespace):
         raise CLIError(f"could not set up provider {args.provider!r}: {exc}") from exc
 
 
-def answer(question: str, transactions: Sequence[Transaction], client=None) -> AgentState:
+def answer(question: str, transactions: Sequence[Transaction], client=None,
+           config: AppConfig | None = None) -> AgentState:
     """Answer one question with the deterministic agent or the LLM loop."""
     if client is None:
         from .runtime.agent import run
@@ -153,7 +156,8 @@ def answer(question: str, transactions: Sequence[Transaction], client=None) -> A
         return run(question, transactions)
     from .runtime.llm_loop import run_llm_loop
 
-    return run_llm_loop(question, transactions, client)
+    loop_config = (config or AppConfig()).llm_loop_config()
+    return run_llm_loop(question, transactions, client, loop_config)
 
 
 def _period_label(period: object) -> str:
@@ -179,6 +183,9 @@ def state_to_dict(state: AgentState, *, include_trace: bool = False) -> dict[str
         "model": state.model_identifier,
         "llm_steps": state.llm_steps_used,
         "termination_reason": state.termination_reason,
+        "execution_id": state.execution_id,
+        "duration_ms": state.duration_ms,
+        "error_categories": sorted({r.category.value for r in state.error_records}),
     }
     if include_trace:
         result["trajectory"] = [
@@ -197,9 +204,10 @@ def format_state(state: AgentState, *, show_trace: bool = False) -> str:
         lines.append(f"  checks  {checks}")
     if state.model_identifier:
         lines.append(f"  model   {state.model_identifier} ({state.llm_steps_used} model step(s))")
-    for error in state.errors:
-        lines.append(f"  error   {error}")
+    for record in state.error_records:
+        lines.append(f"  error   [{record.category.value}] {record.message}")
     if show_trace:
+        lines.append(f"  run     {state.execution_id} ({state.duration_ms} ms)")
         for note in state.assumptions:
             lines.append(f"  note    {note}")
         lines.append("  trace")
@@ -230,7 +238,7 @@ def _cmd_ask(args: argparse.Namespace) -> int:
     report = load_transactions(args.csv)
     client = _create_client(args)
     _notice(report, args)
-    state = answer(args.question, report.transactions, client)
+    state = answer(args.question, report.transactions, client, args.config)
     if args.json:
         payload = state_to_dict(state, include_trace=args.trace)
         payload["data"] = report.to_dict()
@@ -258,7 +266,8 @@ def _cmd_chat(args: argparse.Namespace) -> int:
         if not question:
             continue
         print()
-        print(format_state(answer(question, report.transactions, client), show_trace=args.trace))
+        state = answer(question, report.transactions, client, args.config)
+        print(format_state(state, show_trace=args.trace))
 
 
 def _cmd_check(args: argparse.Namespace) -> int:
@@ -318,6 +327,10 @@ def _build_parser() -> argparse.ArgumentParser:
                        help=f"transaction CSV with columns: {', '.join(REQUIRED_COLUMNS)} "
                             "(default: bundled sample data)")
         p.add_argument("--json", action="store_true", help="print machine-readable JSON")
+        p.add_argument("-v", "--verbose", action="store_true",
+                       help="log execution events to stderr (request text is redacted)")
+        p.add_argument("--log-file", default=None,
+                       help="also write execution events as JSON lines to this file")
 
     def add_agent_args(p: argparse.ArgumentParser) -> None:
         defaults = ", ".join(f"{k}: {v}" for k, v in DEFAULT_MODELS.items())
@@ -326,7 +339,7 @@ def _build_parser() -> argparse.ArgumentParser:
                             "(default: deterministic agent, no model)")
         p.add_argument("--model", default=None, help=f"model name (defaults: {defaults})")
         p.add_argument("--base-url", default=None, help="Ollama server URL")
-        p.add_argument("--timeout", type=float, default=120.0, help="per model call, in seconds")
+        p.add_argument("--timeout", type=float, default=None, help="per model call, in seconds (default: 120)")
         p.add_argument("--trace", action="store_true", help="show every lifecycle step")
 
     ask = sub.add_parser("ask", help="answer one question")
@@ -346,9 +359,34 @@ def _build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _apply_config(args: argparse.Namespace) -> None:
+    """Merge flags over PFA_* environment settings and set up logging."""
+    try:
+        config = load_config(
+            csv_path=args.csv,
+            provider=getattr(args, "provider", None),
+            model=getattr(args, "model", None),
+            ollama_base_url=getattr(args, "base_url", None),
+            timeout=getattr(args, "timeout", None),
+            log_level="INFO" if args.verbose else None,
+            log_file=args.log_file,
+        )
+        configure_logging(config.log_level, log_format=config.log_format,
+                          log_file=config.log_file,
+                          include_request_text=config.log_request_text)
+    except (ConfigError, OSError) as exc:
+        raise CLIError(f"configuration: {exc}") from exc
+    args.config = config
+    args.csv = config.csv_path
+    if hasattr(args, "provider"):
+        args.provider, args.model = config.provider, config.model
+        args.base_url, args.timeout = config.ollama_base_url, config.timeout
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     args = _build_parser().parse_args(argv)
     try:
+        _apply_config(args)
         return args.handler(args)
     except CLIError as exc:
         print(f"error: {exc}", file=sys.stderr)

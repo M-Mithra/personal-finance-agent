@@ -28,6 +28,7 @@ from .response import generate_response
 from .state import (
     Action,
     AgentState,
+    ErrorCategory,
     Intent,
     IntentStatus,
     Observation,
@@ -37,6 +38,7 @@ from .state import (
 )
 from .tools import ToolError, execute_tool
 from .understanding import default_year_for, understand
+from ..observability import track_execution
 
 if TYPE_CHECKING:
     from ..llm.client import LLMClient
@@ -59,6 +61,15 @@ def _verify_and_record(
     )
 
 
+def _safe_params(params: dict[str, object]) -> dict[str, object]:
+    """Action parameters fit for logs: periods and limits, never transactions."""
+    return {
+        key: getattr(value, "label", value)
+        for key, value in params.items()
+        if key != "transactions"
+    }
+
+
 def _execute_action(
     state: AgentState, action: Action, transactions: Sequence[Transaction]
 ) -> None:
@@ -67,11 +78,13 @@ def _execute_action(
     if "transactions" not in params:
         params["transactions"] = transactions
 
-    state.record(TrajectoryStage.EXECUTE, f"execute tool '{action.name}'")
+    state.record(TrajectoryStage.EXECUTE, f"execute tool '{action.name}'",
+                 tool=action.name, params=_safe_params(action.params))
     try:
         result = execute_tool(action.name, params)
     except (ToolError, ValueError) as exc:
-        state.record(TrajectoryStage.ERROR, f"tool '{action.name}' failed: {exc}")
+        state.record(TrajectoryStage.ERROR, f"tool '{action.name}' failed: {exc}",
+                     tool=action.name, category=ErrorCategory.TOOL.value)
         state.observations.append(
             Observation(
                 action_name=action.name,
@@ -79,7 +92,7 @@ def _execute_action(
                 error=str(exc),
             )
         )
-        state.errors.append(f"{action.name}: {exc}")
+        state.add_error(ErrorCategory.TOOL, f"{action.name}: {exc}", action.name)
         return
 
     state.record(TrajectoryStage.OBSERVE, f"record observation for '{action.name}'")
@@ -88,8 +101,10 @@ def _execute_action(
     )
     state.completed_actions.append(action.name)
 
-    state.record(TrajectoryStage.VERIFY, f"verify result of '{action.name}'")
     _verify_and_record(state, action.name, result, transactions)
+    record = state.verification_records[-1]
+    state.record(TrajectoryStage.VERIFY, f"verify result of '{action.name}'",
+                 tool=action.name, trust=record.trust, status=record.status)
 def run(
     request: str,
     transactions: Sequence[Transaction],
@@ -107,6 +122,18 @@ def run(
     otherwise unchanged and makes no model calls in this phase.
     """
     state = AgentState(request=request)
+    with track_execution(state, "deterministic"):
+        _run_lifecycle(state, transactions, llm_client)
+    return state
+
+
+def _run_lifecycle(
+    state: AgentState,
+    transactions: Sequence[Transaction],
+    llm_client: "LLMClient | None",
+) -> AgentState:
+    """The deterministic lifecycle; mutates and returns ``state``."""
+    request = state.request
     if llm_client is not None:
         identifier = getattr(llm_client, "model_identifier", None)
         state.model_identifier = identifier or type(llm_client).__name__
@@ -117,8 +144,11 @@ def run(
     state.record(TrajectoryStage.RECEIVED, f"received request: {request!r}")
 
     # 1. Understand.
-    state.record(TrajectoryStage.UNDERSTAND, "understand request")
     understanding = understand(request, default_year_for(transactions))
+    state.record(TrajectoryStage.UNDERSTAND, "understand request",
+                 intent=understanding.intent.value,
+                 intent_status=understanding.intent_status.value,
+                 periods=list(understanding.periods))
     state.intent = understanding.intent
     state.intent_status = understanding.intent_status
     state.intent_detail = understanding.detail
@@ -138,13 +168,14 @@ def run(
         return state
 
     # 2. Plan.
-    state.record(TrajectoryStage.PLAN, "plan actions")
     state.plan = list(plan_for(understanding))
     state.pending_actions = list(state.plan)
+    state.record(TrajectoryStage.PLAN, "plan actions",
+                 actions=[action.name for action in state.plan])
 
     if not state.plan:
         state.response_status = ResponseStatus.INCOMPLETE
-        state.errors.append("planner produced no actions for a recognized intent")
+        state.add_error(ErrorCategory.AGENT_EXECUTION, "planner produced no actions for a recognized intent")
         state.record(TrajectoryStage.RESPOND, "respond: empty plan")
         state.response = generate_response(state)
         return state
@@ -173,7 +204,8 @@ def run(
     ]
     if failed:
         state.response_status = ResponseStatus.FAILED_VERIFICATION
-        state.errors.append(
+        state.add_error(
+            ErrorCategory.VERIFICATION,
             f"{len(failed)} verification(s) failed: "
             + ", ".join(record.action_name for record in failed)
         )
@@ -181,7 +213,8 @@ def run(
         state.response_status = ResponseStatus.VERIFIED
 
     # 6. Respond.
-    state.record(TrajectoryStage.RESPOND, "generate response")
+    state.record(TrajectoryStage.RESPOND, "generate response",
+                 status=state.response_status.value)
     state.response = generate_response(state)
     return state
 

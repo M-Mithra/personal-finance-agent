@@ -11,6 +11,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from personal_finance_agent.observability import reset_logging
 from personal_finance_agent.cli import (
     EXIT_INPUT_ERROR,
     EXIT_OK,
@@ -39,6 +40,7 @@ class CLITestCase(unittest.TestCase):
     def setUp(self) -> None:
         self._dir = tempfile.TemporaryDirectory()
         self.addCleanup(self._dir.cleanup)
+        self.addCleanup(reset_logging)
 
     def write_csv(self, content: str, name: str = "tx.csv") -> str:
         path = Path(self._dir.name) / name
@@ -182,6 +184,58 @@ class TestAskWithProvider(CLITestCase):
         payload = json.loads(out)
         self.assertNotIn("9999.99", payload["response"])
         self.assertIn("3459.67", payload["response"])
+
+
+class TestObservabilityFlags(CLITestCase):
+    def test_verbose_logs_events_to_stderr_only(self) -> None:
+        code, out, err = _run(["ask", "How much did I spend in August?", "-v"])
+        self.assertEqual(code, EXIT_OK)
+        self.assertIn("execution_completed: execution completed: verified", err)
+        self.assertNotIn("execution_completed", out)
+        self.assertNotIn("How much did I spend", err)  # request text redacted
+
+    def test_quiet_by_default(self) -> None:
+        _, _, err = _run(["ask", "How much did I spend in August?"])
+        self.assertNotIn("execution_", err)
+
+    def test_log_file_and_json_share_execution_id(self) -> None:
+        log = Path(self._dir.name) / "events.jsonl"
+        code, out, _ = _run(["ask", "How much did I spend in August?", "--json",
+                             "--log-file", str(log)])
+        self.assertEqual(code, EXIT_OK)
+        payload = json.loads(out)
+        events = [json.loads(line) for line in log.read_text().splitlines()]
+        self.assertEqual({e["execution_id"] for e in events}, {payload["execution_id"]})
+        self.assertIsNotNone(payload["duration_ms"])
+        self.assertEqual(payload["error_categories"], [])
+
+    def test_environment_supplies_csv(self) -> None:
+        path = self.write_csv(HEADER + GOOD_ROWS)
+        with patch.dict(os.environ, {"PFA_CSV": path}):
+            code, out, err = _run(["ask", "How much did I spend in March?"])
+        self.assertEqual(code, EXIT_OK)
+        self.assertIn("EUR 92.10", out)
+        self.assertNotIn("sample data", err)
+
+    def test_flag_beats_environment(self) -> None:
+        path = self.write_csv(HEADER + GOOD_ROWS)
+        with patch.dict(os.environ, {"PFA_CSV": "/nonexistent.csv"}):
+            code, _, _ = _run(["ask", "How much did I spend in March?", "--csv", path])
+        self.assertEqual(code, EXIT_OK)
+
+    def test_invalid_environment_is_a_clear_error(self) -> None:
+        with patch.dict(os.environ, {"PFA_PROVIDER": "openai"}):
+            code, _, err = _run(["ask", "How much did I spend in August?"])
+        self.assertEqual(code, EXIT_INPUT_ERROR)
+        self.assertIn("configuration: provider must be one of", err)
+
+    def test_error_category_shown(self) -> None:
+        from personal_finance_agent.runtime.tools import ToolError
+
+        with patch("personal_finance_agent.runtime.agent.execute_tool",
+                   side_effect=ToolError("bad period")):
+            _, out, _ = _run(["ask", "How much did I spend in August?"])
+        self.assertIn("error   [tool] spending_summary: bad period", out)
 
 
 class TestLLMFactory(unittest.TestCase):
