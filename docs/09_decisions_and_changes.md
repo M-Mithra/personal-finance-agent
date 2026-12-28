@@ -524,6 +524,18 @@ Each decision record should contain:
 - **Consequences:** `verify_checkup` recomputes totals separately and re-tests each finding; it does not prove that no finding was missed. Two payments alone are called "possible". Bills whose amount varies every month are not listed. A month with income but no recorded spending gets no savings rate. Tested on synthetic data only.
 - **Related Documentation:** `tests/test_checkup.py`
 
+### DEC-042 - Ask About Large Payments Instead of Guessing
+
+- **Date:** 2026-12-29
+- **Area:** Data Ingestion / Analytics
+- **Status:** DECIDED
+- **Decision:** When one payment is at least 25% of the spending in a file (with 10 or more payments), ask the user whether it is spending or a move between their own accounts. Remember the answer per payee (`own_accounts.py`, `payees` command) and apply it before any calculation. Until answered, it counts as spending and the answer says so.
+- **Context / Problem:** On a real statement, one transfer to the user's own account was more than half of the reported spending. Nothing in the file shows that.
+- **Alternatives Considered:** Guess from the name or amount (rejected: relatives share names, and a wrong guess hides real spending); let the model decide (rejected: cannot be verified); match both sides across two statements (possible later; needs several files loaded together).
+- **Rationale:** Only the user knows. One question is cheaper than a wrong total.
+- **Consequences:** Names must match exactly apart from case, spacing and punctuation. An answer applies to every payment to or from that payee, both ways. Smaller transfers are not asked about, but can be marked the same way. The web page applies saved answers but does not ask yet.
+- **Related Documentation:** `tests/test_own_accounts.py`
+
 ## 5. Decisions by Engineering Area
 
 | Area | Current Status |
@@ -606,6 +618,8 @@ TBD items are not decisions. They remain open until a later requirement, impleme
 | 2026-12-29 | Statement reader (skill 0.2.2): lakh-style commas, "Narration" and "Remarks" headings, summary balances printed above or below the transactions, labels stacked over values, value-date columns, column positions per page, centred narrations, and payee names from UPI/NEFT/IMPS/ACH/POS narrations. Balance checks are unchanged; tests remove and alter every row of two browser-printed statements and all are refused. | Two made-up statements laid out like Indian and US bank statements were refused although they were correct. Real bank statements are still untested. | DEC-032 |
 | 2026-12-29 | Statement reader (skill 0.2.3): detect PDFs whose invisible text disagrees with the printed page, and read the printed page with macOS text recognition instead; card summary boxes; serial number and reward point columns. | A real card statement hid different amounts behind the printed ones, so its text would have given wrong figures. | DEC-032 |
 | 2026-12-29 | Card instalments (skill 0.2.4): a purchase cancelled by an equal credit and billed as instalments is left out of spending, with a note; card-number headings no longer join payee names. | On a real statement the full purchase and its first instalment were both counted as spending. | DEC-032 |
+| 2026-12-29 | Savings statements (skill 0.2.5): "0" in an empty column, currency from the account table, opening balance lines with text printed over them, star-separated NEFT narrations, and card-safety warnings no longer mistaken for a card statement. | A second real statement was refused. | DEC-032 |
+| 2026-12-29 | Own-account transfers (skill 0.2.6): question about unusually large payments, saved answers, `payees` command. | A transfer between the user's own accounts was counted as spending. | DEC-042 |
 
 ## 8. Future Decision Areas
 

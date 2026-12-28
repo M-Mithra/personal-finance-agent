@@ -117,7 +117,7 @@ Everything runs locally. The PDF, its text and the extracted transactions are no
 - **Unusual layouts** (amounts that are not on the dated line, columns that wrap) may not parse. When they don't, reconciliation fails instead of producing wrong data. Narrations that wrap over several lines are supported.
 - **Merchant names** are derived from descriptions by stripping card-network prefixes and reference numbers. They are not authoritative.
 - **Transfer/refund classification** from wording is a heuristic. It is always listed for review, and it does not affect reconciliation (which uses money in/out only).
-- **Tested only on synthetic PDFs.** These cover 4 layouts × 3 date formats, bank and card, whole-line and separately positioned cells, in monospaced and proportional fonts. Two more, printed by a browser and laid out like Indian and US bank statements (lakh commas, UPI narrations, summary balances above the rows), are in `tests/fixtures/`; all data is made up. **Only one real statement has been tried** (a credit card, 29 Dec 2026): it reconciled after the hidden-copy support was added. Nothing from it is stored in this repository.
+- **Tested only on synthetic PDFs.** These cover 4 layouts × 3 date formats, bank and card, whole-line and separately positioned cells, in monospaced and proportional fonts. Two more, printed by a browser and laid out like Indian and US bank statements (lakh commas, UPI narrations, summary balances above the rows), are in `tests/fixtures/`; all data is made up. **Only two real statements have been tried** (a credit card and a savings account from different layouts, 29 Dec 2026). Both were refused at first and reconciled after fixes. Nothing from them is stored in this repository.
 
 ## 9. Tests and scripts
 

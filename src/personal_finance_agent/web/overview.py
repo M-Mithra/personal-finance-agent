@@ -61,6 +61,8 @@ def dataset_summary(report, source_name: str) -> dict[str, object]:
         "directions": dict(Counter(t.direction.value for t in transactions)),
         "monthly_spending": monthly,
         "statement": report.statement,
+        "own_transfers": report.own_transfers,
+        "questions_for_user": [q.to_dict() for q in report.questions],
     }
 
 

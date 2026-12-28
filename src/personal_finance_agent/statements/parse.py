@@ -149,11 +149,12 @@ def _money_from_token(text: str, start: int, end: int) -> Money | None:
     return Money(Decimal(match.group("num").replace(",", "")), marker, start, end)
 
 
-def trailing_amounts(text: str) -> tuple[list[Money], int]:
+def trailing_amounts(text: str, *, zero_cells: bool = False) -> tuple[list[Money], int]:
     """Amount tokens at the end of ``text`` and where the first one starts.
 
     Walks whitespace-separated tokens from the right; a standalone CR/DR
-    token is attached to the amount before it.
+    token is attached to the amount before it. With ``zero_cells``, a bare
+    "0" beside an amount is an empty column, as some banks print it.
     """
     tokens = [(m.group(), m.start(), m.end()) for m in re.finditer(r"\S+", text)]
     found: list[Money] = []
@@ -167,6 +168,8 @@ def trailing_amounts(text: str) -> tuple[list[Money], int]:
             index -= 1
             continue
         money = _money_from_token(token, start, end)
+        if money is None and zero_cells and token == "0" and found:
+            money = Money(Decimal("0"), None, start, end)
         if money is None:
             break
         if pending_marker is not None:
@@ -245,7 +248,11 @@ _CARD_HINTS = re.compile(
     r"\b(credit\s+card|card\s+statement|minimum\s+payment|credit\s+limit|payment\s+due)\b",
     re.IGNORECASE,
 )
+# "Never share your debit/credit card PIN" is a warning on any statement.
+_ANY_CARD = re.compile(r"\b(debit|atm)( card)?\s*(/|,|or|and|&)\s*credit\s+cards?\b", re.IGNORECASE)
 _CURRENCY_LINE = re.compile(r"\bcurrency\b\W*(?P<code>[A-Z]{3})\b", re.IGNORECASE)
+_CURRENCY_CELL = re.compile(r"(?<!\S)(INR|USD|GBP|EUR|AUD|CAD|SGD|AED)(?!\S)")
+_BALANCE_ON = re.compile(r"\b(opening|closing)\s+balance\s+(as\s+)?on\b", re.IGNORECASE)
 _PAGE_FOOTER = re.compile(r"^\s*(page\s+\d+(\s+of\s+\d+)?|(statement|account)\s+summary\W*"
                           r"|\d{4}[x*]{4,}\d{4})\s*$", re.IGNORECASE)  # the last one heads a card's rows
 _YEAR = re.compile(r"\b(19|20)\d{2}\b")
@@ -331,6 +338,7 @@ def parse_lines(lines: list[Line]) -> ParsedStatement:
     last_row_position: tuple[int, int] | None = None
     seen_opening = False
     has_value_date = has_points = False
+    currency_cells: set[str] = set()  # codes printed on their own, e.g. in an account table
     pending_description = ""    # first narration line printed above its row
     skip: int | None = None     # index of a summary value line already read
 
@@ -349,11 +357,12 @@ def parse_lines(lines: list[Line]) -> ParsedStatement:
             years = [int(m.group()) for m in _YEAR.finditer(stripped)]
             if years:
                 statement.year_hint = min(years)
-        if _CARD_HINTS.search(stripped):
+        if _CARD_HINTS.search(_ANY_CARD.sub("", stripped)):
             statement.account_type = "card"
         currency = _CURRENCY_LINE.search(stripped)
         if currency and statement.currency is None:
             statement.currency = currency.group("code").upper()
+        currency_cells.update(_CURRENCY_CELL.findall(text))
 
         summary = _stacked_summary(text, following.text) if following else []
         if len(summary) == 1 and statement.rows:
@@ -380,8 +389,15 @@ def parse_lines(lines: list[Line]) -> ParsedStatement:
             last_row = None
             continue
 
-        amounts, money_start = trailing_amounts(text)
+        amounts, money_start = trailing_amounts(text, zero_cells={"out", "in"} <= set(statement.columns))
         label = text[:money_start]
+        balance_on = _BALANCE_ON.search(text) if not amounts else None
+        if balance_on:  # other text can be printed over the end of this line
+            inside = [_money_from_token(m.group(), m.start(), m.end())
+                      for m in re.finditer(r"\S+", text) if m.start() >= balance_on.end()]
+            inside = [money for money in inside if money is not None]
+            if len(inside) == 1:
+                amounts, label = inside, text[:inside[0].start]
 
         # Balance lines may start with a date; the label decides, not the date.
         balance_kind = None
@@ -415,6 +431,7 @@ def parse_lines(lines: list[Line]) -> ParsedStatement:
                 rest = rest.lstrip()[second[1]:]
             if has_value_date:
                 rest = _VALUE_DATE.sub("", rest)
+            rest = re.sub(r"\s+-\s*$", "", rest) if re.search(r"\s{2,}-\s*$", rest) else rest  # empty cell
             if has_points:  # "SerNo." before the details, reward points after them
                 rest = re.sub(r"^\s*\d{9,}\s+|\s+-?\d{1,6}\s*$", "", rest)
             description = " ".join(f"{pending_description} {rest}".split())
@@ -445,6 +462,8 @@ def parse_lines(lines: list[Line]) -> ParsedStatement:
             pending_description = stripped
         last_row = None
 
+    if statement.currency is None and len(currency_cells) == 1:
+        statement.currency = currency_cells.pop()
     _place_summary_balances(statement)
     _split_balance_column(statement)
     return statement
