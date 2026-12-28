@@ -357,6 +357,30 @@
       "prior_year_high_income_pct": 110,
       "high_income_agi": 150000,
       "high_income_agi_mfs": 75000
+    },
+    "elective_deferral": {
+      "limit": 23500,
+      "catch_up": 7500,
+      "catch_up_age": 50,
+      "note": "401(k)/403(b)/TSP employee deferrals"
+    },
+    "foreign_reporting": {
+      "fbar_aggregate": 10000,
+      "fatca_8938_year_end": {
+        "single": 50000,
+        "mfj": 100000,
+        "mfs": 50000,
+        "hoh": 50000
+      },
+      "fatca_8938_any_time": {
+        "single": 75000,
+        "mfj": 150000,
+        "mfs": 75000,
+        "hoh": 75000
+      }
+    },
+    "cash_reporting": {
+      "ctr_threshold": 10000
     }
   }
 }

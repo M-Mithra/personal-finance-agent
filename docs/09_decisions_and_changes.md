@@ -452,6 +452,18 @@ Each decision record should contain:
 - **Consequences:** Pattern rules miss unusual descriptions (they go untagged, not mis-tagged, and the user can state figures in the profile). The reported-statement CSV is a simple common format, not the portal's native JSON/PDF, so the user exports or types it.
 - **Related Documentation:** `docs/14_tax_assistant.md` sections 6-7, `scripts/make_tax_samples.py`, `tests/test_tax_classify.py`
 
+### DEC-036 - Return Forms, Deadlines, Prepayment Interest, Compliance Flags and Exact-Saving Planner
+
+- **Date:** 2026-12-28
+- **Area:** Tax
+- **Status:** DECIDED
+- **Decision:** Add `tax/forms.py` (India ITR-1/2/3/4 eligibility with ruled-out reasons, mandatory-filing tests, schedules; US 1040 schedules; UK Self Assessment need), `tax/advance.py` (India installments with s.234B/234C interest under Rule 119A rounding; US safe harbor; UK payments on account), `tax/compliance.py` (dated deadlines; severity-ranked flags with rule, transactions and action) and `tax/planner.py` (savings computed by rerunning the full computation under the cheapest position, each with a deadline after which it is reported as missed). Packs gain compliance thresholds (SFT, LRS TCS, 194-IB, must-file limits, US deferral and foreign-reporting limits, UK ISA allowance).
+- **Context / Problem:** A computation alone is not a CA's job: clients need the right form, the dates, the interest they're accruing, the risks in their bank data, and what to do differently.
+- **Alternatives Considered:** Percentage rules of thumb for savings ("30% of what you invest") (rejected: wrong around rebates, surcharge thresholds, tapers and regime switches); flagging every large transaction (rejected: noise; flags are tied to specific reporting rules); LLM-generated advice (rejected: unverifiable).
+- **Rationale:** Exact recomputation keeps every suggested saving true by construction. Tying flags to named rules and transaction ids makes them reviewable and explains why each matters.
+- **Consequences:** Form eligibility follows the AY 2026-27 rules in the pack and needs review when forms change. Penalties without fixed formulas (US Form 2210 amounts, s.270A) are described, not computed. Planner suggestions are limited to provisions the engines model.
+- **Related Documentation:** `docs/14_tax_assistant.md` sections 8-11, `tests/test_tax_compliance.py`
+
 ## 5. Decisions by Engineering Area
 
 | Area | Current Status |
@@ -519,6 +531,7 @@ No superseded decisions yet.
 | 2026-12-26 | Local web UI: `personal-finance-agent serve` with a stdlib JSON API (dataset, upload, verified month overview, ask) and a React + TypeScript app (data rail with statement receipt, overview with verified charts, ask panel with proof trail and "Show the work"); local-only protections; committed build; API tests and a DevTools-driven screenshot script. | Let the agent be used and tested as a person would, with its verification visible. | DEC-033 |
 | 2026-12-28 | Tax engine: versioned JSON rule packs (IN 2025-26/2026-27, US 2025/2026, UK 2025-26/2026-27, AU 2025-26/2026-27, generic template), taxpayer profile with field-level evidence, India/US/UK/generic engines, regime comparison with old-regime break-even, and independent verification; 39 hand-computed tests. | Let the agent do a chartered accountant's computation for any country, with every figure traceable and rechecked. | DEC-034 |
 | 2026-12-28 | Tax reading of bank data (rules-based tagging, profile derivation with evidence, document requests, undeclared-income flags) and AIS/26AS/W-2/1099/P60 reconciliation with automatic TDS credits; synthetic Indian taxpayer sample (FY 2025-26 bank CSV, profile, AIS) plus US/UK profiles. | Catch what a client forgets and what the tax department will match, before filing. | DEC-035 |
+| 2026-12-28 | Tax compliance: ITR/1040/SA form selection with ruled-out reasons and mandatory-filing tests, dated deadlines, advance-tax plans with s.234B/234C interest (US safe harbor, UK payments on account), severity-ranked compliance flags, and a planner whose savings are exact recomputations with deadlines. | Cover the rest of a CA's pre-filing work: form, dates, interest, risks, and legal savings. | DEC-036 |
 
 ## 8. Future Decision Areas
 

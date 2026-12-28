@@ -161,10 +161,19 @@ class ReportedTests(unittest.TestCase):
         self.assertEqual(len(self.result.issues), 3)
 
     def test_tds_on_other_income_claimed_as_credit(self):
-        self.assertEqual(self.result.credits_applied, D(15900))  # 2,400 on FD + 13,500 u/s 194J
+        # 2,400 TDS on FD interest is claimed. The 13,500 deducted u/s 194J is held back
+        # because the freelance income isn't declared yet: the CPC would disallow it.
+        self.assertEqual(self.result.credits_applied, D(2400))
         tds = [p for p in self.result.profile.payments if p.kind == "tds"]
-        self.assertEqual(sum(p.amount for p in tds), D(15900))
+        self.assertEqual(sum(p.amount for p in tds), D(2400))
         self.assertEqual(tds[0].evidence.source, "reported")
+        self.assertTrue(any("13500" in n and "not claimed" in n for n in self.result.notes))
+
+    def test_tds_claimed_once_income_declared(self):
+        from personal_finance_agent.tax.profile import Business
+        declared = self.profile.with_updates(business=Business(gross_receipts=D(135000), scheme="44ADA"))
+        result = reconcile_reported(declared, self.items)
+        self.assertEqual(result.credits_applied, D(15900))
 
     def test_salary_tds_mismatch_directions(self):
         profile = self.profile.with_updates(salary=self.profile.salary.__class__(gross=D(1800000),
