@@ -1,0 +1,408 @@
+{
+  "id": "IN-2026-27",
+  "engine": "india",
+  "jurisdiction": "IN",
+  "country": "India",
+  "tax_year": "2026-27",
+  "label": "Tax year 2026-27 (Income-tax Act, 2025)",
+  "currency": "INR",
+  "period": {
+    "start": "2026-04-01",
+    "end": "2027-03-31"
+  },
+  "law": "Income-tax Act, 2025 (in force from 1 April 2026) as amended by the Finance Act, 2026",
+  "verified_on": "2026-12-28",
+  "status": "current",
+  "sources": [
+    {
+      "title": "Income Tax Department: tax rates for individuals",
+      "url": "https://www.incometax.gov.in/iec/foportal/help/individual-business-profession"
+    },
+    {
+      "title": "ITR-1 FAQ (AY 2026-27 eligibility)",
+      "url": "https://www.incometax.gov.in/iec/foportal/help/all-topics/e-filing-services/ITR1-FAQ"
+    },
+    {
+      "title": "PIB: Budget 2026-27, no change in income-tax slabs",
+      "url": "https://pib.gov.in"
+    },
+    {
+      "title": "Income-tax Act, 2025: section mapping (secondary)",
+      "url": "https://www.simpletaxindia.net/2026/12/old-vs-new-income-tax-section-numbers.html"
+    }
+  ],
+  "notes": [
+    "Individuals only (not HUFs, firms or companies).",
+    "Budget 2026 left the slabs, the Rs 75,000 standard deduction and the Rs 12 lakh rebate limit unchanged.",
+    "The 2025 Act renumbers sections and replaces 'previous year'/'assessment year' with a single 'tax year'. Section numbers marked 'verify' come from secondary mapping tables; check them against the CBDT section-mapping utility.",
+    "Return forms and due dates for tax year 2026-27 are filed in 2027; confirm notified forms before filing."
+  ],
+  "sections": {
+    "80C": "s.123 (old 80C)",
+    "80CCD1B": "s.124 (old 80CCD(1B); verify)",
+    "80CCD2": "s.124 (old 80CCD(2))",
+    "80D_self": "s.126 (old 80D)",
+    "80D_parents": "s.126 (old 80D)",
+    "80E": "old 80E (2025 Act section: verify)",
+    "80G": "s.133 (old 80G; verify)",
+    "80TTA": "s.153 (old 80TTA; verify)",
+    "80TTB": "old 80TTB (2025 Act section: verify)",
+    "87A": "s.156 (old 87A)",
+    "24b": "s.22 (old 24(b))",
+    "115BAC": "s.202 (old 115BAC)",
+    "16ia": "s.19 (old 16(ia))",
+    "10(13A)": "HRA exemption (old 10(13A); verify)",
+    "111A": "old 111A (2025 Act section: verify)",
+    "112A": "old 112A (2025 Act section: verify)",
+    "112": "old 112 (2025 Act section: verify)",
+    "44AD": "old 44AD (2025 Act section: verify)",
+    "44ADA": "old 44ADA (2025 Act section: verify)",
+    "234F": "late fee (old 234F; verify)"
+  },
+  "deadlines": [
+    {
+      "key": "advance_1",
+      "label": "Advance tax: 15% of the year's tax",
+      "date": "2026-06-15",
+      "kind": "installment",
+      "share_pct": 15
+    },
+    {
+      "key": "advance_2",
+      "label": "Advance tax: 45% of the year's tax",
+      "date": "2026-09-15",
+      "kind": "installment",
+      "share_pct": 45
+    },
+    {
+      "key": "advance_3",
+      "label": "Advance tax: 75% of the year's tax",
+      "date": "2026-12-15",
+      "kind": "installment",
+      "share_pct": 75
+    },
+    {
+      "key": "advance_4",
+      "label": "Advance tax: 100% of the year's tax (whole amount for presumptive filers)",
+      "date": "2027-03-15",
+      "kind": "installment",
+      "share_pct": 100
+    },
+    {
+      "key": "itr_due",
+      "label": "Return due date (no audit)",
+      "date": "2027-07-31",
+      "kind": "filing",
+      "applies_to": "non_audit",
+      "note": "Expected; confirm the notified date for tax year 2026-27."
+    },
+    {
+      "key": "itr_audit_due",
+      "label": "Return due date (tax audit cases)",
+      "date": "2027-10-31",
+      "kind": "filing",
+      "applies_to": "audit",
+      "note": "Expected; confirm the notified date."
+    },
+    {
+      "key": "belated",
+      "label": "Last date for a belated return, with late fee",
+      "date": "2027-12-31",
+      "kind": "filing",
+      "note": "Expected under the 2025 Act; confirm."
+    }
+  ],
+  "params": {
+    "rounding": {
+      "income": 10,
+      "tax": 10
+    },
+    "cess_pct": 4,
+    "special_surcharge_cap_pct": 15,
+    "senior_age": 60,
+    "super_senior_age": 80,
+    "regimes": {
+      "new": {
+        "label": "New tax regime (s.202, old s.115BAC)",
+        "default": true,
+        "slabs": {
+          "all": [
+            [
+              0,
+              400000,
+              0
+            ],
+            [
+              400000,
+              800000,
+              5
+            ],
+            [
+              800000,
+              1200000,
+              10
+            ],
+            [
+              1200000,
+              1600000,
+              15
+            ],
+            [
+              1600000,
+              2000000,
+              20
+            ],
+            [
+              2000000,
+              2400000,
+              25
+            ],
+            [
+              2400000,
+              null,
+              30
+            ]
+          ]
+        },
+        "standard_deduction": 75000,
+        "professional_tax": false,
+        "hra_exemption": false,
+        "self_occupied_interest_cap": 0,
+        "house_loss_setoff_cap": 0,
+        "deductions": [
+          "80CCD2"
+        ],
+        "employer_nps_pct_of_basic": 14,
+        "rebate": {
+          "income_limit": 1200000,
+          "max": 60000,
+          "marginal_relief": true,
+          "special_rate_eligible": []
+        },
+        "surcharge": [
+          [
+            5000000,
+            10
+          ],
+          [
+            10000000,
+            15
+          ],
+          [
+            20000000,
+            25
+          ]
+        ]
+      },
+      "old": {
+        "label": "Old tax regime",
+        "default": false,
+        "slabs": {
+          "below_60": [
+            [
+              0,
+              250000,
+              0
+            ],
+            [
+              250000,
+              500000,
+              5
+            ],
+            [
+              500000,
+              1000000,
+              20
+            ],
+            [
+              1000000,
+              null,
+              30
+            ]
+          ],
+          "60_to_79": [
+            [
+              0,
+              300000,
+              0
+            ],
+            [
+              300000,
+              500000,
+              5
+            ],
+            [
+              500000,
+              1000000,
+              20
+            ],
+            [
+              1000000,
+              null,
+              30
+            ]
+          ],
+          "80_plus": [
+            [
+              0,
+              500000,
+              0
+            ],
+            [
+              500000,
+              1000000,
+              20
+            ],
+            [
+              1000000,
+              null,
+              30
+            ]
+          ]
+        },
+        "standard_deduction": 50000,
+        "professional_tax": true,
+        "professional_tax_cap": 2500,
+        "hra_exemption": true,
+        "self_occupied_interest_cap": 200000,
+        "house_loss_setoff_cap": 200000,
+        "deductions": [
+          "80C",
+          "80CCD1B",
+          "80D_self",
+          "80D_parents",
+          "80E",
+          "80G",
+          "80TTA",
+          "80TTB",
+          "80CCD2"
+        ],
+        "employer_nps_pct_of_basic": 10,
+        "rebate": {
+          "income_limit": 500000,
+          "max": 12500,
+          "marginal_relief": false,
+          "special_rate_eligible": [
+            "stcg_111a"
+          ]
+        },
+        "surcharge": [
+          [
+            5000000,
+            10
+          ],
+          [
+            10000000,
+            15
+          ],
+          [
+            20000000,
+            25
+          ],
+          [
+            50000000,
+            37
+          ]
+        ]
+      }
+    },
+    "deductions": {
+      "80C": {
+        "label": "Life insurance, PPF, ELSS, EPF, tuition fees, home-loan principal",
+        "cap": 150000
+      },
+      "80CCD1B": {
+        "label": "Own NPS contribution (over and above 80C)",
+        "cap": 50000
+      },
+      "80D_self": {
+        "label": "Health insurance: self, spouse, children",
+        "cap": 25000,
+        "senior_cap": 50000
+      },
+      "80D_parents": {
+        "label": "Health insurance: parents",
+        "cap": 25000,
+        "senior_cap": 50000
+      },
+      "80E": {
+        "label": "Interest on education loan",
+        "cap": null
+      },
+      "80G": {
+        "label": "Donations (qualifying amount after the 50%/100% rule)",
+        "cap": null
+      },
+      "80TTA": {
+        "label": "Savings-account interest (below 60)",
+        "cap": 10000,
+        "max_age": 59
+      },
+      "80TTB": {
+        "label": "Deposit interest (senior citizens)",
+        "cap": 50000,
+        "min_age": 60
+      },
+      "80CCD2": {
+        "label": "Employer's NPS contribution",
+        "cap": null
+      }
+    },
+    "special_rates": {
+      "stcg_111a": {
+        "label": "Short-term gains on listed equity / equity MF (s.111A)",
+        "rate": 20
+      },
+      "ltcg_112a": {
+        "label": "Long-term gains on listed equity / equity MF (s.112A)",
+        "rate": 12.5,
+        "exemption": 125000
+      },
+      "ltcg_112": {
+        "label": "Other long-term gains, without indexation (s.112)",
+        "rate": 12.5
+      }
+    },
+    "presumptive": {
+      "44ADA": {
+        "label": "Presumptive profession income (s.44ADA)",
+        "rate": 50,
+        "limit": 5000000,
+        "enhanced_limit": 7500000,
+        "cash_share_max_pct": 5
+      },
+      "44AD": {
+        "label": "Presumptive business income (s.44AD)",
+        "rate_digital": 6,
+        "rate_cash": 8,
+        "limit": 20000000,
+        "enhanced_limit": 30000000,
+        "cash_share_max_pct": 5
+      }
+    },
+    "hra": {
+      "metro_pct": 50,
+      "non_metro_pct": 40,
+      "rent_over_basic_pct": 10,
+      "metros": [
+        "Delhi",
+        "Mumbai",
+        "Kolkata",
+        "Chennai"
+      ]
+    },
+    "house_property": {
+      "standard_deduction_pct": 30
+    },
+    "late_fee": {
+      "small_income_limit": 500000,
+      "small": 1000,
+      "large": 5000
+    },
+    "interest": {
+      "monthly_pct": 1,
+      "advance_tax_threshold": 10000,
+      "advance_tax_shortfall_pct": 90
+    }
+  }
+}

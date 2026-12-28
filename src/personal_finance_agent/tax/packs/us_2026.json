@@ -1,0 +1,367 @@
+{
+  "id": "US-2026",
+  "engine": "us",
+  "jurisdiction": "US",
+  "country": "United States",
+  "tax_year": "2026",
+  "label": "Tax year 2026 (Form 1040, filed in 2027)",
+  "currency": "USD",
+  "period": {
+    "start": "2026-01-01",
+    "end": "2026-12-31"
+  },
+  "law": "Internal Revenue Code as amended by the One Big Beautiful Bill Act (P.L. 119-21)",
+  "verified_on": "2026-12-28",
+  "status": "current",
+  "sources": [
+    {
+      "title": "IRS: 2026 inflation adjustments incl. OBBBA amendments (Rev. Proc. 2025-32)",
+      "url": "https://www.irs.gov/newsroom/irs-releases-tax-inflation-adjustments-for-tax-year-2026-including-amendments-from-the-one-big-beautiful-bill"
+    },
+    {
+      "title": "Tax Foundation: federal tax brackets",
+      "url": "https://taxfoundation.org/data/all/federal/2026-tax-brackets/"
+    }
+  ],
+  "notes": [
+    "Federal income tax only: state and local income taxes are not computed.",
+    "Uses the tax rate schedules. The IRS Tax Table used for taxable income under $100,000 rounds to $50 bands and may differ by a few dollars.",
+    "Not modeled: AMT, the 35% limit on itemized-deduction benefit for the 37% bracket (from 2026), EITC, education credits, the tips/overtime/car-loan deductions, and phase-outs of the student-loan and IRA deductions."
+  ],
+  "deadlines": [
+    {
+      "key": "q1",
+      "label": "1st estimated tax payment (Form 1040-ES)",
+      "date": "2026-04-15",
+      "kind": "installment",
+      "share_pct": 25
+    },
+    {
+      "key": "q2",
+      "label": "2nd estimated tax payment",
+      "date": "2026-06-15",
+      "kind": "installment",
+      "share_pct": 50
+    },
+    {
+      "key": "q3",
+      "label": "3rd estimated tax payment",
+      "date": "2026-09-15",
+      "kind": "installment",
+      "share_pct": 75
+    },
+    {
+      "key": "q4",
+      "label": "4th estimated tax payment",
+      "date": "2027-01-15",
+      "kind": "installment",
+      "share_pct": 100
+    },
+    {
+      "key": "file",
+      "label": "File Form 1040 and pay any balance",
+      "date": "2027-04-15",
+      "kind": "filing"
+    },
+    {
+      "key": "extended",
+      "label": "Extended filing deadline (Form 4868 filed by April 15; payment was still due April 15)",
+      "date": "2027-10-15",
+      "kind": "filing",
+      "applies_to": "extension"
+    },
+    {
+      "key": "fbar",
+      "label": "FBAR (FinCEN 114), automatic extension",
+      "date": "2027-10-15",
+      "kind": "filing",
+      "applies_to": "foreign_accounts"
+    }
+  ],
+  "params": {
+    "filing_statuses": {
+      "single": {
+        "label": "Single",
+        "brackets": [
+          [
+            0,
+            12400,
+            10
+          ],
+          [
+            12400,
+            50400,
+            12
+          ],
+          [
+            50400,
+            105700,
+            22
+          ],
+          [
+            105700,
+            201775,
+            24
+          ],
+          [
+            201775,
+            256225,
+            32
+          ],
+          [
+            256225,
+            640600,
+            35
+          ],
+          [
+            640600,
+            null,
+            37
+          ]
+        ],
+        "standard_deduction": 16100
+      },
+      "mfj": {
+        "label": "Married filing jointly",
+        "brackets": [
+          [
+            0,
+            24800,
+            10
+          ],
+          [
+            24800,
+            100800,
+            12
+          ],
+          [
+            100800,
+            211400,
+            22
+          ],
+          [
+            211400,
+            403550,
+            24
+          ],
+          [
+            403550,
+            512450,
+            32
+          ],
+          [
+            512450,
+            768700,
+            35
+          ],
+          [
+            768700,
+            null,
+            37
+          ]
+        ],
+        "standard_deduction": 32200
+      },
+      "mfs": {
+        "label": "Married filing separately",
+        "brackets": [
+          [
+            0,
+            12400,
+            10
+          ],
+          [
+            12400,
+            50400,
+            12
+          ],
+          [
+            50400,
+            105700,
+            22
+          ],
+          [
+            105700,
+            201775,
+            24
+          ],
+          [
+            201775,
+            256225,
+            32
+          ],
+          [
+            256225,
+            384350,
+            35
+          ],
+          [
+            384350,
+            null,
+            37
+          ]
+        ],
+        "standard_deduction": 16100
+      },
+      "hoh": {
+        "label": "Head of household",
+        "brackets": [
+          [
+            0,
+            17700,
+            10
+          ],
+          [
+            17700,
+            67450,
+            12
+          ],
+          [
+            67450,
+            105700,
+            22
+          ],
+          [
+            105700,
+            201750,
+            24
+          ],
+          [
+            201750,
+            256200,
+            32
+          ],
+          [
+            256200,
+            640600,
+            35
+          ],
+          [
+            640600,
+            null,
+            37
+          ]
+        ],
+        "standard_deduction": 24150
+      }
+    },
+    "additional_standard_deduction": {
+      "unmarried": 2050,
+      "married": 1650,
+      "age": 65
+    },
+    "senior_deduction": {
+      "amount": 6000,
+      "age": 65,
+      "phaseout_start": {
+        "single": 75000,
+        "hoh": 75000,
+        "mfs": 75000,
+        "mfj": 150000
+      },
+      "phaseout_pct": 6,
+      "note": "OBBBA s.70103, tax years 2025-2028; MFS filers are not eligible"
+    },
+    "capital_gains": {
+      "single": [
+        49450,
+        545500
+      ],
+      "mfj": [
+        98900,
+        613700
+      ],
+      "mfs": [
+        49450,
+        306850
+      ],
+      "hoh": [
+        66200,
+        579600
+      ]
+    },
+    "self_employment": {
+      "ss_rate": 12.4,
+      "medicare_rate": 2.9,
+      "wage_base": 184500,
+      "net_earnings_factor": 92.35,
+      "min_net_earnings": 400
+    },
+    "additional_medicare": {
+      "rate": 0.9,
+      "thresholds": {
+        "single": 200000,
+        "hoh": 200000,
+        "mfj": 250000,
+        "mfs": 125000
+      }
+    },
+    "niit": {
+      "rate": 3.8,
+      "thresholds": {
+        "single": 200000,
+        "hoh": 200000,
+        "mfj": 250000,
+        "mfs": 125000
+      }
+    },
+    "salt": {
+      "cap": 40400,
+      "cap_mfs": 20200,
+      "phaseout_start": 505000,
+      "phaseout_start_mfs": 252500,
+      "phaseout_pct": 30,
+      "floor": 10000,
+      "floor_mfs": 5000
+    },
+    "medical_floor_pct": 7.5,
+    "charity_floor_pct": 0.5,
+    "nonitemizer_charity": {
+      "single": 1000,
+      "hoh": 1000,
+      "mfs": 1000,
+      "mfj": 2000
+    },
+    "child_tax_credit": {
+      "amount": 2200,
+      "refundable_max": 1700,
+      "phaseout_start": {
+        "single": 200000,
+        "hoh": 200000,
+        "mfs": 200000,
+        "mfj": 400000
+      },
+      "step": 1000,
+      "reduction": 50
+    },
+    "ira": {
+      "cap": 7500,
+      "catch_up": 1100,
+      "catch_up_age": 50
+    },
+    "hsa": {
+      "self": 4400,
+      "family": 8750,
+      "catch_up": 1000,
+      "catch_up_age": 55
+    },
+    "student_loan_interest_cap": 2500,
+    "qbi": {
+      "rate": 20,
+      "threshold": {
+        "single": 201775,
+        "mfj": 403550,
+        "mfs": 201775,
+        "hoh": 201775
+      }
+    },
+    "estimated_tax": {
+      "min_balance": 1000,
+      "current_year_pct": 90,
+      "prior_year_pct": 100,
+      "prior_year_high_income_pct": 110,
+      "high_income_agi": 150000,
+      "high_income_agi_mfs": 75000
+    }
+  }
+}
