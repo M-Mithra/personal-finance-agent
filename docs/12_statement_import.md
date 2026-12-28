@@ -108,12 +108,13 @@ Everything runs locally. The PDF, its text and the extracted transactions are no
 ## 8. Limitations
 
 - **Scanned (image-only) PDFs** have no text layer and are rejected; OCR is out of scope. **Password-protected PDFs** are rejected.
-- **Comma-decimal amounts** (`1.234,56`) are not supported. Amounts must show two decimal places.
+- **Payee names are not covered by the balance checks.** They are derived from the narration and can be wrong even when every amount is proven.
+- **Comma-decimal amounts** (`1.234,56`) are not supported; lakh grouping (`1,23,456.78`) is. Amounts must show two decimal places.
 - **One statement per import, one currency per statement.** Multi-account statements are not split.
-- **Unusual layouts** (multi-line rows where the amount is not on the dated line, columns that wrap) may not parse. When they don't, reconciliation fails loudly instead of producing wrong data.
+- **Unusual layouts** (amounts that are not on the dated line, columns that wrap) may not parse. When they don't, reconciliation fails instead of producing wrong data. Narrations that wrap over several lines are supported.
 - **Merchant names** are derived from descriptions by stripping card-network prefixes and reference numbers. They are not authoritative.
 - **Transfer/refund classification** from wording is a heuristic. It is always listed for review, and it does not affect reconciliation (which uses money in/out only).
-- **Tested only on synthetic PDFs.** These cover 4 layouts × 3 date formats, bank and card, whole-line and separately positioned cells, in monospaced and proportional fonts. **It has not yet been tried on real bank PDFs**; that is the next validation step.
+- **Tested only on synthetic PDFs.** These cover 4 layouts × 3 date formats, bank and card, whole-line and separately positioned cells, in monospaced and proportional fonts. Two more, printed by a browser and laid out like Indian and US bank statements (lakh commas, UPI narrations, summary balances above the rows), are in `tests/fixtures/`; all data is made up. **It has not yet been tried on real bank PDFs**; that is the next validation step.
 
 ## 9. Tests and scripts
 

@@ -21,7 +21,7 @@ from personal_finance_agent.statements import (
     import_lines,
     import_statement,
 )
-from personal_finance_agent.statements.importer import merchant_from_description
+from personal_finance_agent.statements.importer import merchant_from_description, read_statement_lines
 from personal_finance_agent.statements.parse import leading_date, parse_lines, trailing_amounts
 from personal_finance_agent.statements.reconcile import resolve_dates
 from personal_finance_agent.synthetic_statement import (
@@ -295,6 +295,107 @@ def _run(argv):
     with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
         code = main(argv)
     return code, out.getvalue(), err.getvalue()
+
+
+class TestBankStyleLayouts(unittest.TestCase):
+    """Made-up statements printed by a browser, laid out like real ones.
+
+    The expected totals were worked out when the data was made up, not by
+    this project's code.
+    """
+
+    FIXTURES = REPO / "tests" / "fixtures"
+    EXPECTED = {
+        "statement_india_style.pdf": (None, 36, "87164.03", "190000.00", "144086.72", "44125.34"),
+        "statement_us_style.pdf": ("USD", 38, "4498.68", "10400.00", "9021.76", "2243.20"),
+    }
+
+    def test_reconciles_with_the_known_totals(self) -> None:
+        for name, (currency, count, out, money_in, closing, august) in self.EXPECTED.items():
+            with self.subTest(name):
+                result = import_statement(self.FIXTURES / name, currency=currency)
+                r = result.reconciliation
+                self.assertEqual(r.status, ReconciliationStatus.RECONCILED, failures(result))
+                self.assertEqual((len(r.rows), str(r.total_out), str(r.total_in), str(r.closing)),
+                                 (count, out, money_in, closing))
+                spent = sum(Decimal(row["amount"]) for row in result.rows
+                            if row["date"].startswith("2025-08") and row["direction"] == "expense")
+                self.assertEqual(str(spent), august)
+
+    def test_no_missing_or_altered_row_gets_through(self) -> None:
+        for name, (currency, *_rest) in self.EXPECTED.items():
+            lines = read_statement_lines(self.FIXTURES / name)
+            rows = [i for i, line in enumerate(lines)
+                    if leading_date(line.text.strip()) and trailing_amounts(line.text)[0]]
+            self.assertGreater(len(rows), 30)
+            for i in rows:
+                line = lines[i]
+                money = trailing_amounts(line.text)[0][0]
+                digit = line.text[money.end - 1]
+                altered = (line.text[:money.end - 1] + str((int(digit) + 1) % 10) + line.text[money.end:])
+                for label, changed in (("missing", lines[:i] + lines[i + 1:]),
+                                       ("altered", lines[:i] + [Line(line.page, line.number, altered)]
+                                        + lines[i + 1:])):
+                    with self.subTest(name, row=line.text, change=label):
+                        result = import_lines(changed, currency=currency, date_order=None)
+                        self.assertEqual(result.reconciliation.status, ReconciliationStatus.FAILED)
+
+    def test_wrong_summary_balance_fails(self) -> None:
+        lines = read_statement_lines(self.FIXTURES / "statement_india_style.pdf")
+        for old, new in (("41,250.75 ", "41,250.76 "), ("1,44,086.72", "1,44,086.73"), ("87,164.03", "87,164.04")):
+            changed = [Line(x.page, x.number, x.text.replace(old, new)) if x.page == 1 and x.number == 7 else x
+                       for x in lines]
+            self.assertNotEqual(changed, lines)
+            with self.subTest(old):
+                self.assertEqual(import_lines(changed).reconciliation.status, ReconciliationStatus.FAILED)
+
+    def test_summary_after_the_rows_with_counts_and_value_dates(self) -> None:
+        page = [
+            "Account statement  Currency: INR",
+            "Date      Narration                     Chq./Ref.No.      Value Dt   Withdrawal Amt.  Deposit Amt.  Closing Balance",
+            "15/08/25  UPI-SWIGGY-swiggy@icici       0000524512345678  15/08/25          500.00                     1,09,500.00",
+            "16/08/25  NEFT CR-CITI0000004-ACME LTD  0000524512345679  17/08/25                     25,000.00       1,34,500.00",
+            "STATEMENT SUMMARY",
+            "Opening Balance    Dr Count    Cr Count    Debits    Credits      Closing Bal",
+            "1,10,000.00        1           1           500.00    25,000.00    1,34,500.00",
+        ]
+        result = import_lines(lines_of([page]))
+        self.assertEqual(result.reconciliation.status, ReconciliationStatus.RECONCILED, failures(result))
+        self.assertEqual([r["merchant"] for r in result.rows], ["SWIGGY", "ACME LTD"])
+        self.assertNotIn("15/08/25", result.rows[0]["description"])
+        self.assertNotIn("SUMMARY", result.rows[1]["description"])
+        page[-1] = page[-1].replace("1,10,000.00", "1,10,000.01")
+        self.assertEqual(import_lines(lines_of([page])).reconciliation.status, ReconciliationStatus.FAILED)
+
+    def test_centred_narration_stays_with_its_own_row(self) -> None:
+        rows = import_statement(self.FIXTURES / "statement_india_style.pdf").rows
+        rent = [r for r in rows if r["amount"] == "22000.00"]
+        self.assertEqual([r["merchant"] for r in rent], ["RAMESH KUMAR"] * 2)
+        salary = [r for r in rows if r["amount"] == "95000.00"]
+        self.assertTrue(all("RAMESH" not in r["description"] for r in salary))
+
+    def test_payment_rail_names(self) -> None:
+        for text, name in {
+            "UPI-SWIGGY-swiggy@icici-52451": "SWIGGY",
+            "UPI/DR/524512345678/BIGBASKET/HDFC/bb@hdfc": "BIGBASKET",
+            "UPI/P2M/524512345678/UBER INDIA/pay": "UBER INDIA",
+            "NEFT CR-CITI0000004-ACME TECH PVT LTD-SALARY": "ACME TECH PVT LTD",
+            "IMPS-524512345678-RAMESH KUMAR-HDFC": "RAMESH KUMAR",
+            "ACH D-NETFLIX COM-N1234567": "NETFLIX COM",
+            "BIL/BPAY/AIRTEL BROADBAND/000123": "AIRTEL BROADBAND",
+            "POS 4166XXXXXX1234 DMART": "DMART",
+            "POS COFFEE HOUSE": "COFFEE HOUSE",
+            "UPI-524512345678": "UPI-524512345678",
+        }.items():
+            with self.subTest(text):
+                self.assertEqual(merchant_from_description(text), name)
+
+    def test_odd_comma_grouping_is_not_an_amount(self) -> None:
+        self.assertEqual(trailing_amounts("Rent 1,36,250.75")[0][0].value, Decimal("136250.75"))
+        self.assertEqual(trailing_amounts("Rent 1,00,36,250.75")[0][0].value, Decimal("10036250.75"))
+        for text in ("Rent 1,3,250.75", "Rent 136,25,0.75", "Rent 1,36,25.75"):
+            with self.subTest(text):
+                self.assertEqual(trailing_amounts(text)[0], [])
 
 
 class TestStatementCLI(unittest.TestCase):

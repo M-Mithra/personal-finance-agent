@@ -19,7 +19,10 @@ Recognized layout, per line:
 * **Continuation:** an amount-less line directly under a row extends its
   description.
 
-Amounts must have two decimal places (``1,234.56``, ``-12.00``, ``12.00-``,
+* **Stacked summary:** a line of labels ("Opening Balance  Debits  Credits
+  Closing Bal") with the matching values on the next line.
+
+Amounts must have two decimal places (``1,234.56``, ``1,23,456.78``, ``-12.00``, ``12.00-``,
 ``(12.00)``, ``12.00 CR``). Comma-decimal formats (``1.234,56``) are not
 supported.
 """
@@ -27,7 +30,7 @@ supported.
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from decimal import Decimal
 
 __all__ = [
@@ -87,6 +90,7 @@ class RawRow:
     description: str
     amounts: list[Money]        # amount column(s), balance excluded
     balance: Money | None
+    columns: dict[str, int] = field(default_factory=dict)  # header above this row
 
 
 @dataclass(frozen=True, slots=True)
@@ -95,6 +99,7 @@ class BalanceMark:
     money: Money
     page: int
     line: int
+    applies: str | None = None  # "start"/"end" when printed in a summary away from its place
 
 
 @dataclass(frozen=True, slots=True)
@@ -121,7 +126,7 @@ class ParsedStatement:
 
 _MONEY_TOKEN = re.compile(
     r"(?P<lead>[-(])?(?P<sym>[$€£₹])?(?P<lead2>-)?"
-    r"(?P<num>\d{1,3}(?:,\d{3})+\.\d{2}|\d+\.\d{2})"
+    r"(?P<num>\d{1,3}(?:,\d{3})+\.\d{2}|\d{1,2}(?:,\d{2})+,\d{3}\.\d{2}|\d+\.\d{2})"
     r"(?P<trail>-|\)|CR|DR)?",
     re.IGNORECASE,
 )
@@ -230,15 +235,18 @@ _TOTAL_IN = re.compile(
     r"\btotal\s+(credits?|deposits?|money\s+in|paid\s+in|payments\s+and\s+credits|receipts)\b",
     re.IGNORECASE,
 )
-_OUT_HEADER = re.compile(r"\b(debits?|withdrawals?|money\s+out|paid\s+out|charges?|out)\b", re.IGNORECASE)
-_IN_HEADER = re.compile(r"\b(credits?|deposits?|money\s+in|paid\s+in|payments?|in)\b", re.IGNORECASE)
+# "Withdrawal Amt." / "Deposit (INR)": the suffix is part of the label, so its
+# right edge lines up with the amounts below.
+_UNIT = r"(?:\s?\(?(?:amt|amount|inr|rs|usd|gbp|eur)\b\.?\)?)*"
+_OUT_HEADER = re.compile(r"\b(debits?|withdrawals?|money\s+out|paid\s+out|charges?|out)\b" + _UNIT, re.IGNORECASE)
+_IN_HEADER = re.compile(r"\b(credits?|deposits?|money\s+in|paid\s+in|payments?|in)\b" + _UNIT, re.IGNORECASE)
 _BALANCE_HEADER = re.compile(r"\bbalance\b", re.IGNORECASE)
 _CARD_HINTS = re.compile(
     r"\b(credit\s+card|card\s+statement|minimum\s+payment|credit\s+limit|payment\s+due)\b",
     re.IGNORECASE,
 )
 _CURRENCY_LINE = re.compile(r"\bcurrency\b\W*(?P<code>[A-Z]{3})\b", re.IGNORECASE)
-_PAGE_FOOTER = re.compile(r"^\s*page\s+\d+(\s+of\s+\d+)?\s*$", re.IGNORECASE)
+_PAGE_FOOTER = re.compile(r"^\s*(page\s+\d+(\s+of\s+\d+)?|(statement|account)\s+summary\W*)\s*$", re.IGNORECASE)
 _YEAR = re.compile(r"\b(19|20)\d{2}\b")
 _SYMBOL_CURRENCY = {"€": "EUR", "£": "GBP", "₹": "INR"}
 
@@ -246,7 +254,8 @@ _SYMBOL_CURRENCY = {"€": "EUR", "£": "GBP", "₹": "INR"}
 def _is_header(text: str) -> bool:
     lowered = text.lower()
     return ("date" in lowered and ("description" in lowered or "details" in lowered
-                                   or "transaction" in lowered or "particulars" in lowered)
+                                   or "transaction" in lowered or "particulars" in lowered
+                                   or "narration" in lowered or "remarks" in lowered)
             and (_BALANCE_HEADER.search(text) or _OUT_HEADER.search(text) or "amount" in lowered))
 
 
@@ -260,14 +269,73 @@ def _header_columns(text: str) -> dict[str, int]:
     return columns
 
 
+_SUMMARY_LABELS = (
+    ("opening", re.compile(r"(opening|beginning|previous|starting) bal(ance)?\.?", re.IGNORECASE)),
+    ("closing", re.compile(r"(closing|ending|new) bal(ance)?\.?", re.IGNORECASE)),
+    ("out", re.compile(r"(total )?(debits?|withdrawals?)( amt\.?| amount)?", re.IGNORECASE)),
+    ("in", re.compile(r"(total )?(credits?|deposits?)( amt\.?| amount)?", re.IGNORECASE)),
+)
+
+
+def _stacked_summary(labels: str, values: str) -> list[tuple[str, Money]]:
+    """Pairs from a label line and the value line under it, or nothing.
+
+    Only when it is unmistakable: an opening or closing balance label, one
+    value per label, and every value an amount or a plain count.
+    """
+    names = [" ".join(cell.split()) for cell in re.split(r"\s{2,}", labels.strip())]
+    kinds = [next((kind for kind, pattern in _SUMMARY_LABELS if pattern.fullmatch(name)), None)
+             for name in names]
+    tokens = [(m.group(), m.start(), m.end()) for m in re.finditer(r"\S+", values)]
+    if len(names) < 2 or len(tokens) != len(names) or not {"opening", "closing"} & set(kinds):
+        return []
+    pairs: list[tuple[str, Money]] = []
+    for kind, (token, start, end) in zip(kinds, tokens):
+        money = _money_from_token(token, start, end)
+        if money is None and (kind is not None or not token.isdigit()):
+            return []
+        if kind is not None and money is not None:
+            pairs.append((kind, money))
+    return pairs
+
+
+# How a bank narration starts when it names the payment rail.
+_RAIL_START = re.compile(r"(upi|neft|imps|rtgs|pos|ach|nach|ecs|atm|bil|atw|nwd)\b[-/ ]", re.IGNORECASE)
+_VALUE_DATE = re.compile(r"\s\d{1,2}[/-]\d{1,2}[/-]\d{2,4}\s*$")
+
+
+def _starts_next_row(row: RawRow, text: str, following: str | None) -> bool:
+    """Whether an amount-less line under ``row`` opens the *next* row instead.
+
+    Some statements centre the date and amounts on a tall narration, so its
+    first line is printed above them. That is only assumed when ``row``
+    already has its own rail prefix, this line has one too, and the dated
+    line below lacks one.
+    """
+    if following is None or not _RAIL_START.match(text) or not _RAIL_START.match(row.description):
+        return False
+    below = following.strip()
+    dated = leading_date(below)
+    return bool(dated and trailing_amounts(below)[0]
+                and not _RAIL_START.match(below[dated[1]:].lstrip()))
+
+
 def parse_lines(lines: list[Line]) -> ParsedStatement:
     """Classify every line; see the module docstring for the rules."""
     statement = ParsedStatement()
     last_row: RawRow | None = None
     last_row_position: tuple[int, int] | None = None
     seen_opening = False
+    has_value_date = False
+    pending_description = ""    # first narration line printed above its row
+    skip: int | None = None     # index of a summary value line already read
 
-    for line in lines:
+    for index, line in enumerate(lines):
+        if index == skip:
+            continue
+        following = lines[index + 1] if index + 1 < len(lines) else None
+        if following is not None and following.page != line.page:
+            following = None
         text = line.text.rstrip()
         stripped = text.strip()
         if not stripped or _PAGE_FOOTER.match(stripped):
@@ -283,8 +351,21 @@ def parse_lines(lines: list[Line]) -> ParsedStatement:
         if currency and statement.currency is None:
             statement.currency = currency.group("code").upper()
 
+        summary = _stacked_summary(text, following.text) if following else []
+        if summary:
+            for kind, money in summary:
+                if kind in {"out", "in"}:
+                    statement.totals.append(PrintedTotal(kind, money, following.page, following.number))
+                else:
+                    statement.balances.append(BalanceMark(kind, money, following.page, following.number,
+                                                          "start" if kind == "opening" else "end"))
+                    seen_opening = seen_opening or kind == "opening"
+            last_row, skip = None, index + 1
+            continue
+
         if _is_header(text):
             statement.columns = _header_columns(text) or statement.columns
+            has_value_date = bool(re.search(r"\bvalue\s+(date|dt)\b", text, re.IGNORECASE))
             last_row = None
             continue
 
@@ -321,7 +402,11 @@ def parse_lines(lines: list[Line]) -> ParsedStatement:
             second = leading_date(rest.lstrip())  # optional posting date column
             if second:
                 rest = rest.lstrip()[second[1]:]
-            row = RawRow(line.page, line.number, token, " ".join(rest.split()), amounts, None)
+            if has_value_date:
+                rest = _VALUE_DATE.sub("", rest)
+            description = " ".join(f"{pending_description} {rest}".split())
+            pending_description = ""
+            row = RawRow(line.page, line.number, token, description, amounts, None, statement.columns)
             statement.rows.append(row)
             if statement.currency is None:
                 symbol = next((s for s in _SYMBOL_CURRENCY if s in text), None)
@@ -333,13 +418,42 @@ def parse_lines(lines: list[Line]) -> ParsedStatement:
         if (last_row is not None and not amounts and dated is None
                 and last_row_position == (line.page, line.number - 1)
                 and len(stripped) <= 80):
+            if _starts_next_row(last_row, stripped, following.text if following else None):
+                pending_description = stripped
+                last_row = None
+                continue
             last_row.description = f"{last_row.description} {' '.join(stripped.split())}".strip()
             last_row_position = (line.page, line.number)
             continue
+        # The first row of a page can also have its narration start above it.
+        if (last_row is None and statement.rows and not amounts and dated is None and following
+                and _RAIL_START.match(stripped) and _starts_next_row(
+                    RawRow(0, 0, statement.rows[-1].date, stripped, [], None), stripped, following.text)):
+            pending_description = stripped
         last_row = None
 
+    _place_summary_balances(statement)
     _split_balance_column(statement)
     return statement
+
+
+def _place_summary_balances(statement: ParsedStatement) -> None:
+    """Mark balances printed in a summary, away from where they apply.
+
+    A closing balance above the first row is still the balance after the last
+    one, and an opening balance below the last row is the balance before the
+    first. They are checked there; the values themselves are never relaxed.
+    """
+    if not statement.rows:
+        return
+    first = (statement.rows[0].page, statement.rows[0].line)
+    last = (statement.rows[-1].page, statement.rows[-1].line)
+    for index, mark in enumerate(statement.balances):
+        place = (mark.page, mark.line)
+        if mark.kind == "closing" and place < first:
+            statement.balances[index] = replace(mark, applies="end")
+        elif mark.kind == "opening" and place > last:
+            statement.balances[index] = replace(mark, applies="start")
 
 
 def _split_balance_column(statement: ParsedStatement) -> None:
@@ -356,14 +470,15 @@ def _split_balance_column(statement: ParsedStatement) -> None:
     statement.has_balance_column = "balance" in statement.columns or multi >= max(1, len(rows) // 2)
     if not statement.has_balance_column:
         return
-    balance_edge = statement.columns.get("balance")
     for row in rows:
+        columns = row.columns or statement.columns
+        balance_edge = columns.get("balance")
         if len(row.amounts) >= 2:
             row.balance = row.amounts.pop()
         elif balance_edge is not None and len(row.amounts) == 1:
             # A lone amount that sits under the Balance label is a balance-only
             # line (e.g. a daily balance); otherwise it is the amount.
             money = row.amounts[0]
-            others = [edge for key, edge in statement.columns.items() if key != "balance"]
+            others = [edge for key, edge in columns.items() if key != "balance"]
             if others and abs(money.end - balance_edge) < min(abs(money.end - e) for e in others):
                 row.balance = row.amounts.pop()

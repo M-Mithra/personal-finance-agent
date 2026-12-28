@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import datetime as _dt
 import itertools
+import sys
 import re
 from dataclasses import dataclass, field
 from decimal import Decimal
@@ -270,7 +271,7 @@ def reconcile(statement: ParsedStatement, *, date_order: str | None = None,
                 balance_only.append(BalanceMark("checkpoint", raw.balance, raw.page, raw.line))
             continue
         if len(amounts) > 1:
-            flows = {_column_flow(m, statement.columns) for m in amounts}
+            flows = {_column_flow(m, raw.columns or statement.columns) for m in amounts}
             if len(amounts) == 2 and flows == {"out", "in"}:
                 issues.append(f"page {raw.page} line {raw.line}: amounts in both the money-out "
                               "and money-in columns")
@@ -279,7 +280,7 @@ def reconcile(statement: ParsedStatement, *, date_order: str | None = None,
                               "cannot tell which is the transaction")
             continue
         money = amounts[0]
-        marker, column = _marker_flow(money, kind), _column_flow(money, statement.columns)
+        marker, column = _marker_flow(money, kind), _column_flow(money, raw.columns or statement.columns)
         if marker and column and marker != column:
             issues.append(f"page {raw.page} line {raw.line}: sign marker says money {marker} "
                           f"but the amount sits in the money-{column} column")
@@ -297,7 +298,9 @@ def reconcile(statement: ParsedStatement, *, date_order: str | None = None,
     events: list[tuple[tuple[int, int], str, object]] = [
         ((w.raw.page, w.raw.line), "row", w) for w in work
     ]
-    events += [((m.page, m.line), "mark", m) for m in statement.balances + balance_only]
+    places = {"start": (0, 0), "end": (sys.maxsize, 0)}  # summary balances apply at the ends
+    events += [(places.get(m.applies, (m.page, m.line)), "mark", m)
+               for m in statement.balances + balance_only]
     events.sort(key=lambda event: (event[0], 0 if event[1] == "row" else 1))
 
     marks = [m for m in statement.balances if m.kind in {"opening", "closing"}]
@@ -328,8 +331,10 @@ def reconcile(statement: ParsedStatement, *, date_order: str | None = None,
             w.flow, w.source = flow, "balance"
         return overruled
 
-    def anchor(target: Decimal, page: int, line: int, label: str) -> None:
+    def anchor(target: Decimal, page: int, line: int, label: str, applies: str | None = None) -> None:
         nonlocal current, previous_anchor, segment, anchors_checked
+        here = None if applies == "start" else (page, line)
+        until = "the end of the statement" if applies == "end" else f"page {page} line {line}"
         name = f"balance@p{page}l{line}"
         hard = [w for w in segment if w.flow is None]
         soft = [w for w in segment if w.source == "convention"]
@@ -339,7 +344,7 @@ def reconcile(statement: ParsedStatement, *, date_order: str | None = None,
             if hard:
                 notes.append(f"rows before the first printed balance (page {page} line {line}) "
                              "could not be checked")
-            current, previous_anchor, segment = target, (page, line), []
+            current, previous_anchor, segment = target, here, []
             return
         anchors_checked += 1
         fixed_sum = sum((_delta(w.flow, w.amount, kind) for w in segment
@@ -378,8 +383,8 @@ def reconcile(statement: ParsedStatement, *, date_order: str | None = None,
                     checks.append(Check(
                         name, False,
                         f"{label} printed {target}, rows give {target - need} (off by {abs(need)}): "
-                        + _diagnose(segment, need, where, page, line), page, line))
-        current, previous_anchor, segment = target, (page, line), []
+                        + _diagnose(segment, need, where, until), page, line))
+        current, previous_anchor, segment = target, here, []
 
     for _, kind_of_event, item in events:
         if kind_of_event == "row":
@@ -390,7 +395,7 @@ def reconcile(statement: ParsedStatement, *, date_order: str | None = None,
         else:
             mark: BalanceMark = item
             label = {"opening": "opening balance", "closing": "closing balance"}.get(mark.kind, "balance forward")
-            anchor(_signed_balance(mark.money, kind), mark.page, mark.line, label)
+            anchor(_signed_balance(mark.money, kind), mark.page, mark.line, label, mark.applies)
 
     if segment:
         for w in segment:
@@ -450,7 +455,7 @@ def reconcile(statement: ParsedStatement, *, date_order: str | None = None,
                           opening, closing, computed_closing, total_out, total_in, sorted(unresolved))
 
 
-def _diagnose(segment: list[_Work], need: Decimal, where: str, page: int, line: int) -> str:
+def _diagnose(segment: list[_Work], need: Decimal, where: str, until: str) -> str:
     """Most likely cause of a balance mismatch of ``need`` within ``segment``."""
     gap = abs(need)
     for w in segment:
@@ -462,4 +467,4 @@ def _diagnose(segment: list[_Work], need: Decimal, where: str, page: int, line: 
             return (f"page {w.raw.page} line {w.raw.line} ({w.raw.description!r}, {w.amount}) "
                     "may be duplicated or not belong here")
     return (f"a transaction of {gap} is probably missing or misread between {where} "
-            f"and page {page} line {line}")
+            f"and {until}")
