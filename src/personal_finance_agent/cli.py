@@ -32,7 +32,7 @@ from dataclasses import dataclass, field, replace
 from decimal import Decimal
 from pathlib import Path
 
-from .config import AppConfig, ConfigError, load_config
+from .config import AppConfig, ConfigError, load_config, load_env_file
 from .data import REQUIRED_COLUMNS, DataError, load_csv
 from .models import Direction, Transaction
 from .normalization import normalize_records
@@ -756,6 +756,11 @@ def _apply_config(args: argparse.Namespace) -> None:
 def main(argv: Sequence[str] | None = None) -> int:
     args = _build_parser().parse_args(argv)
     try:
+        if argv is None:  # started as a command, not called from code or a test
+            try:
+                load_env_file()
+            except ConfigError as exc:
+                raise CLIError(f"configuration: {exc}") from exc
         _apply_config(args)
         return args.handler(args)
     except CLIError as exc:

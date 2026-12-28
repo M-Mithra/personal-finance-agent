@@ -6,6 +6,10 @@ dist/
 wheels/
 *.egg-info
 
+# Private keys and settings, never committed
+.env
+.env.*
+
 # Virtual environments
 .venv
 

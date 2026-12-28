@@ -6,6 +6,7 @@ from pathlib import Path
 
 from .models import ExecutionMode
 from .runner import EvaluationRunner, serialize_report, LLMLoopConfig
+from personal_finance_agent.config import load_env_file
 from personal_finance_agent.llm.factory import DEFAULT_MODELS, PROVIDERS, create_llm_client
 
 
@@ -26,6 +27,7 @@ def main() -> None:
     mode = ExecutionMode(args.mode)
 
     if mode is ExecutionMode.LLM:
+        load_env_file()
         llm_client = create_llm_client(args.provider, model=args.model,
                                        base_url=args.base_url, timeout=args.timeout)
         runner = EvaluationRunner(args.eval_dir, llm_client=llm_client, llm_config=LLMLoopConfig())
