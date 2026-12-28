@@ -484,7 +484,7 @@ class TestReplanning(unittest.TestCase):
         self.assertIn("category_analysis", names)
         self.assertIn("merchant_analysis", names)
 
-    def test_no_followups_on_decrease(self) -> None:
+    def test_followups_cover_both_months_on_decrease(self) -> None:
         from personal_finance_agent.analytics import period_comparison
 
         transactions = standard_transactions()
@@ -504,6 +504,18 @@ class TestReplanning(unittest.TestCase):
                 result=comparison,
             )
         )
+        followups = decide_followups(state)
+        self.assertEqual(
+            [(action.name, action.params["period"]) for action in followups],
+            [
+                ("category_analysis", SEPTEMBER),
+                ("category_analysis", AUGUST),
+                ("merchant_analysis", SEPTEMBER),
+                ("merchant_analysis", AUGUST),
+            ],
+        )
+        # Queued follow-ups are never added a second time.
+        state.followups.extend(followups)
         self.assertEqual(decide_followups(state), [])
 # --- G. Response generation --------------------------------------------------
 

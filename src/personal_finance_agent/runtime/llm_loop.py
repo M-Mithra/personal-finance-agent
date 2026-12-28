@@ -50,6 +50,7 @@ from ..llm.types import RESPONSE_TYPE_FINAL, RESPONSE_TYPE_TOOL_CALL
 from ..models import Period, Transaction
 from . import checks, response as response_module
 from .checks import verify_for
+from .evidence import derived_figures, verified_results
 from .planning import plan_for
 from .state import (
     AgentState,
@@ -62,7 +63,7 @@ from .state import (
     VerificationRecord,
 )
 from .tools import ToolError, execute_tool, TOOLS
-from .understanding import default_year_for, understand
+from .understanding import apply_understanding, default_year_for, understand
 from ..observability import track_execution
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -902,17 +903,18 @@ def _collect_verified_figures(state: AgentState) -> list[str]:
     """Collect every monetary figure from verified observations in state."""
     figures: list[str] = []
     seen: set[str] = set()
-    for observation in state.observations:
-        if not observation.success:
-            continue
-        if not state.verified(observation.action_name):
-            continue
-        if observation.result is None:
-            continue
-        for figure in _extract_figures_from_result(observation.result):
-            if figure not in seen:
-                seen.add(figure)
-                figures.append(figure)
+    names = dict.fromkeys(obs.action_name for obs in state.observations if obs.success)
+    candidates = [
+        figure
+        for name in names
+        for result in verified_results(state, name)
+        for figure in _extract_figures_from_result(result)
+    ]
+    candidates.extend(_normalise_figure(str(figure)) for figure in derived_figures(state))
+    for figure in candidates:
+        if figure not in seen:
+            seen.add(figure)
+            figures.append(figure)
     return figures
 
 
@@ -1036,11 +1038,7 @@ def _run_llm_lifecycle(
 
     # --- Stage 1: understanding ----------------------------------------------
     understanding = understand(request, default_year_for(transactions))
-    state.intent = understanding.intent
-    state.intent_status = understanding.intent_status
-    state.intent_detail = understanding.detail
-    state.periods = list(understanding.periods)
-    state.assumptions.extend(understanding.warnings)
+    apply_understanding(state, understanding, transactions)
     state.record(TrajectoryStage.UNDERSTAND, f"understand: {understanding.detail}")
 
     if understanding.intent_status is IntentStatus.UNSUPPORTED:
@@ -1062,7 +1060,7 @@ def _run_llm_lifecycle(
             TrajectoryStage.RESPOND, "respond: ambiguous request (clarification)"
         )
         state.termination_reason = LLMTerminationReason.AMBIGUOUS.value
-        state.response = (
+        state.response = understanding.clarification or (
             "Your request is ambiguous: no time period was recognized. "
             "Please specify a month (e.g. 'August 2025' or '2025-08')."
         )

@@ -174,8 +174,17 @@ class AgentState:
     intent_status: IntentStatus = IntentStatus.UNSUPPORTED
     intent_detail: str = ""
     periods: list[object] = field(default_factory=list)
+    # What else the request asked for (see understanding.UnderstandResult).
+    clarification: str = ""
+    subject: str | None = None
+    categories: tuple[tuple[str, str], ...] = ()
+    limit: int | None = None
+    explain: bool = False
+    # Labels of the months that have transactions, oldest first.
+    data_months: tuple[str, ...] = ()
     plan: list[Action] = field(default_factory=list)
     pending_actions: list[Action] = field(default_factory=list)
+    followups: list[Action] = field(default_factory=list)
     completed_actions: list[str] = field(default_factory=list)
     observations: list[Observation] = field(default_factory=list)
     verification_records: list[VerificationRecord] = field(default_factory=list)
