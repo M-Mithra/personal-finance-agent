@@ -488,6 +488,18 @@ Each decision record should contain:
 - **Consequences:** Tool results are sent to the client's model, which may be a cloud model; this is documented, and stated in the server instructions. The server is a second distribution channel alongside the skill. Future work: MCP resources (the workpaper), prompts, and HTTP transport.
 - **Related Documentation:** `docs/15_mcp_server.md`, `tests/test_mcp_server.py`, `scripts/mcp_sdk_check.py`
 
+### DEC-039 - Answer the Whole Question or Say What Is Left Out
+
+- **Date:** 2026-12-28
+- **Area:** Agent Runtime / Evaluation
+- **Status:** DECIDED
+- **Decision:** (1) Every month the user names is planned, including the months inside "June to September", and a combined total is given only over verified months. (2) "Why" questions get a breakdown: changes per category and merchant between two months, or the largest categories of one month. The breakdowns are bounded follow-ups in `replanning.py`. (3) A merchant, category or number of entries named in the request is used in the reply; partial lists say "Top 3 of 24"; a filter that could not be applied is admitted. (4) No comparison is made with a month that has no recorded spending; the reply asks for that month's data. (5) A count below 1, a month that does not exist, or a comparison of more than two months gets a question back.
+- **Context / Problem:** The 19 replies that need review were read by hand on 2026-12-28 (12 verdicts by Mithra, 7 by Claude): 11 pass, 7 fail, 1 unsure. The 7 failures were EVAL-006, 007, 017, 018, 019, 025 and 028. Automatic scoring had shown 0 failures, because each figure was correct even where the answer was incomplete.
+- **Alternatives Considered:** Special handling per evaluation case (rejected: hides the general fault); adding the breakdowns to the shared plan (rejected: the model-driven loop runs that plan within four tool calls, DEC-023); new analytical tools for multi-month totals and category changes (deferred: the figures follow from results already verified).
+- **Rationale:** A correct figure that answers a different question is still a wrong answer.
+- **Consequences:** `runtime/evidence.py` derives a few figures from verified results: sums over distinct months, and changes that must add up to the verified total change. The grounding gate accepts them. Verification is now matched to each result rather than to the tool name, so one verified month cannot vouch for another. The evaluation runner accepts a clarifying question when a case supplies an invalid argument on purpose; before, EVAL-025 could pass only by ignoring the invalid number. Automatic results are unchanged (9 pass, 0 fail, 19 need review) because those 19 cases always go to a reviewer. Known limits: comparisons and largest-expense lists cannot be filtered by merchant or category (the reply says so); names are found only after "at" or "on"; in the model-driven loop the model writes the reply, so completeness is not enforced there.
+- **Related Documentation:** `tests/test_answer_completeness.py`, `src/personal_finance_agent/runtime/evidence.py`
+
 ## 5. Decisions by Engineering Area
 
 | Area | Current Status |
@@ -562,6 +574,7 @@ TBD items are not decisions. They remain open until a later requirement, impleme
 | 2026-12-28 | Tax advisor and CLI: full CA review (`build_tax_report`) with a markdown workpaper, tax intents answered through the agent lifecycle (`answer_tax`, execution mode `tax`), routing in `ask`/`chat`, `personal-finance-agent tax` with sections, `packs` and `init`; scope extended by DEC-037; skill instructions updated; `scripts/demo_tax.sh`. Deterministic eval unchanged (9 pass / 0 fail / 19 review). | Let people use the agent while filing returns, with the same verification guarantees as spending answers. | DEC-037 |
 | 2026-12-28 | Web Tax tab: `/api/tax/packs`, `/starter`, `/inputs`, `/sample`, `/report` (`web/tax_api.py`, inputs in memory only, Origin-checked, 1 MB cap); React Tax view with quick fields and JSON profile, statement CSV, as-of date, the full review and workpaper/JSON downloads; Ask uses the tax inputs; `serve --profile/--reported/--today` pre-fills; `parse_reported` for CSV text; screenshot script covers the tab. | Make the tax assistant usable without the command line. | DEC-033, DEC-037 |
 | 2026-12-28 | MCP server: `personal-finance-agent mcp` (stdlib JSON-RPC over stdio), seven read-only tools over the verified overview, agent and tax report, file access limited to allowed roots, 19 tests, `scripts/mcp_sdk_check.py` against the official SDK client, `docs/15_mcp_server.md`. | Let MCP clients and LangChain/LangGraph agents use the verified tools without adding a framework. | DEC-038 |
+| 2026-12-28 | Complete answers: multi-month totals and ranges, explained changes, named merchants and categories, requested counts, no comparison with a month that has no data, clarifying questions for invalid numbers and months; runner accepts rejection of deliberately invalid arguments; 28 tests in `tests/test_answer_completeness.py`. | Seven of the 19 hand-reviewed evaluation replies failed. | DEC-039 |
 
 ## 8. Future Decision Areas
 

@@ -46,7 +46,7 @@ Exit codes: `0` answered or asked for clarification, `1` the file or setup can't
   - `ambiguous`: the agent needs more information. Relay its clarifying question; don't pick an interpretation yourself.
   - `unsupported`: out of scope. Say what it can do instead.
   - `failed_verification`, `incomplete` or `error`: tell the user no verified answer was available, and why (the `errors` field).
-- If the response contains "Note: no spending is recorded for …", repeat that caveat. It usually means the data doesn't cover that month.
+- If the response says no spending is recorded for a month, repeat that and ask for that month's statement or data. It usually means the data doesn't cover the month, so never treat it as zero spending.
 - Don't give investment, credit, or legal advice, even if asked to "interpret" the numbers. Tax figures come only from the `tax` command or a tax answer from `ask` (see below).
 
 ## Tax returns
@@ -93,12 +93,12 @@ When converting:
 
 ## What it can answer
 
-- Totals: "How much did I spend in August?"
+- Totals: "How much did I spend in August?" or "… from June to August?"
 - Categories: "Break down my September spending by category."
-- Merchants: "Where did I spend the most in August?"
+- Merchants: "Where did I spend the most in August?" or "How much did I spend at FreshMart in August?"
 - Largest expenses: "What were my biggest expenses in September?"
 - Comparisons: "Compare August and September."
-- Changes: "Why did my September spending go up?" It compares with the previous month and lists the top category and merchant contributors.
+- Changes: "Why did my September spending go up?" It compares with the previous month and lists the categories and merchants that moved most.
 
 Month names without a year use the year of the most recent transaction in the file.
 

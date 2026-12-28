@@ -118,6 +118,13 @@ def validate_argument_constraints(case: dict[str, Any], state: AgentState) -> tu
     actions = state.plan
     if not actions and case.get("expected_intent") in {"ambiguous", "unsupported"}:
         return True, "no actions planned; argument constraints not applicable"
+    if not actions and state.response_status is ResponseStatus.AMBIGUOUS and any(
+        word in str(expected).lower() for expected in constraints.values() for word in ("invalid", "missing")
+    ):
+        # The case supplies a bad argument on purpose, so refusing to plan with
+        # it is the correct outcome. Without this, such a case could only pass
+        # by silently replacing the bad value.
+        return True, "invalid argument rejected before planning"
     for name, expected in constraints.items():
         if name in {"tool", "interpretation"}:
             continue

@@ -37,7 +37,7 @@ from .state import (
     VerificationRecord,
 )
 from .tools import ToolError, execute_tool
-from .understanding import default_year_for, understand
+from .understanding import apply_understanding, default_year_for, understand
 from ..observability import track_execution
 
 if TYPE_CHECKING:
@@ -149,11 +149,7 @@ def _run_lifecycle(
                  intent=understanding.intent.value,
                  intent_status=understanding.intent_status.value,
                  periods=list(understanding.periods))
-    state.intent = understanding.intent
-    state.intent_status = understanding.intent_status
-    state.intent_detail = understanding.detail
-    state.periods = list(understanding.periods)
-    state.assumptions.extend(understanding.warnings)
+    apply_understanding(state, understanding, transactions)
 
     if understanding.intent_status is IntentStatus.UNSUPPORTED:
         state.response_status = ResponseStatus.UNSUPPORTED
@@ -192,6 +188,7 @@ def _run_lifecycle(
             for followup in followups:
                 if followup not in state.pending_actions:
                     state.pending_actions.append(followup)
+                    state.followups.append(followup)
                     state.assumptions.append(
                         f"follow-up action added: {followup.name}"
                     )

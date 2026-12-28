@@ -8,6 +8,7 @@ the trajectory remains inspectable.
 
 from __future__ import annotations
 
+from ..models import Period
 from .state import Action, Intent
 from .understanding import UnderstandResult
 
@@ -15,10 +16,13 @@ __all__ = ["plan_for", "PLAN_EMPTY", "PLAN_UNSUPPORTED"]
 
 PLAN_EMPTY: tuple[Action, ...] = ()
 PLAN_UNSUPPORTED: tuple[Action, ...] = ()
+
+# How many expenses to list when the user doesn't say.
+DEFAULT_LIMIT = 5
+
+
 def _first_period(periods):
     """Return the first recognized Period, if any."""
-    from ..models import Period
-
     for item in periods:
         if isinstance(item, Period):
             return item
@@ -27,8 +31,6 @@ def _first_period(periods):
 
 def _second_period(periods):
     """Return the second recognized Period, if any."""
-    from ..models import Period
-
     seen = 0
     for item in periods:
         if isinstance(item, Period):
@@ -44,51 +46,61 @@ def plan_for(understanding: UnderstandResult) -> tuple[Action, ...]:
     if intent in (Intent.UNSUPPORTED, Intent.AMBIGUOUS):
         return PLAN_EMPTY
 
+    # Every month the user named is planned, so none is dropped silently.
+    distinct = tuple(dict.fromkeys(item for item in periods if isinstance(item, Period)))
+    if len(distinct) == 2:
+        periods = distinct  # "in September, why ... September vs August"
+
     period = _first_period(periods)
     second = _second_period(periods)
 
     if intent is Intent.SPENDING_SUMMARY:
         if period is None:
             return PLAN_EMPTY
-        return (
+        return tuple(
             Action(
                 name="spending_summary",
-                params={"period": period},
+                params={"period": each},
                 purpose="compute total spending for the requested period",
-            ),
+            )
+            for each in distinct
         )
 
     if intent is Intent.CATEGORY_ANALYSIS:
         if period is None:
             return PLAN_EMPTY
-        return (
+        return tuple(
             Action(
                 name="category_analysis",
-                params={"period": period},
+                params={"period": each},
                 purpose="break spending down by category for the period",
-            ),
+            )
+            for each in distinct
         )
 
     if intent is Intent.MERCHANT_ANALYSIS:
         if period is None:
             return PLAN_EMPTY
-        return (
+        return tuple(
             Action(
                 name="merchant_analysis",
-                params={"period": period},
+                params={"period": each},
                 purpose="identify top merchants contributing to spending",
-            ),
+            )
+            for each in distinct
         )
 
     if intent is Intent.NOTEWORTHY_TRANSACTIONS:
         if period is None:
             return PLAN_EMPTY
-        return (
+        limit = DEFAULT_LIMIT if understanding.limit is None else understanding.limit
+        return tuple(
             Action(
                 name="noteworthy_transactions",
-                params={"period": period, "limit": 5},
+                params={"period": each, "limit": limit},
                 purpose="identify the largest expenses in the period",
-            ),
+            )
+            for each in distinct
         )
 
     if intent is Intent.PERIOD_COMPARISON:
@@ -99,8 +111,6 @@ def plan_for(understanding: UnderstandResult) -> tuple[Action, ...]:
         # order the user named the months in. A single period is compared
         # with the month before it rather than with itself.
         if second is None:
-            from ..models import Period
-
             prior = _prior_month(period)
             target_a, target_b = Period.for_month(prior.year, prior.month), period
         elif second.start < period.start:
@@ -151,8 +161,6 @@ def _plan_spending_change(periods) -> tuple[Action, ...]:
         )
 
     prior = _prior_month(period)
-    from ..models import Period
-
     period_a = Period.for_month(prior.year, prior.month)
     return (
         Action(

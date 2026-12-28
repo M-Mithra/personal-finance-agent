@@ -1,13 +1,14 @@
 """Deterministic, grounded response generation.
 
 The response generator builds a concise natural-language response from the
-structured, verified observations in the agent state. It never independently
-calculates financial numbers: every numerical value is read directly from an
-analytical result dataclass.
+structured, verified observations in the agent state. Every amount is read from
+a verified analytical result, or is one of the few figures derived from them in
+:mod:`.evidence` (a total over several months, a change per category).
 """
 
 from __future__ import annotations
 
+import re
 from decimal import Decimal
 
 from ..models import (
@@ -18,6 +19,17 @@ from ..models import (
     PeriodComparison,
     ResultStatus,
     SpendingSummary,
+)
+from .evidence import (
+    UNLABELLED,
+    Change,
+    changes_between,
+    combined_total,
+    matching_merchants,
+    missing_periods,
+    results_by_period,
+    unmatched_names,
+    verified_results,
 )
 from .state import AgentState, Intent, ResponseStatus
 
@@ -33,70 +45,231 @@ def _period_label(period: Period | None) -> str:
     if period is None or period.label is None:
         return "the period"
     return period.label
-def _describe_spending_summary(state: AgentState, obs) -> str:
-    result: SpendingSummary = obs.result
+def _join(items: list[str]) -> str:
+    """Join names as "a", "a and b", or "a, b and c"."""
+    if len(items) < 2:
+        return "".join(items)
+    return f"{', '.join(items[:-1])} and {items[-1]}"
+
+
+def _coverage(state: AgentState) -> str:
+    """Say which months the data covers, or nothing if unknown."""
+    months = list(state.data_months)
+    if not months:
+        return ""
+    if len(months) > 3:
+        return f" Your data runs from {months[0]} to {months[-1]}."
+    return f" Your data covers {_join(months)}."
+
+
+def _nothing_found(state: AgentState, what: str, label: str) -> str:
+    return f"No {what} was found for {label}.{_coverage(state)}"
+
+
+def _describe_spending_summary(state: AgentState, result: SpendingSummary) -> str:
     label = _period_label(result.period)
     if result.status is ResultStatus.EMPTY:
-        return f"No spending was found for {label}."
+        return _nothing_found(state, "spending", label)
     amount = _format_amount(result.total, result.currency)
-    return (
+    text = (
         f"Total spending for {label} was {amount} across "
         f"{result.transaction_count} transaction(s)."
     )
+    return text + (_describe_makeup(state, result) if state.explain else "")
 
 
-def _describe_category_analysis(state: AgentState, obs) -> str:
-    result: CategoryAnalysis = obs.result
+def _describe_makeup(state: AgentState, summary: SpendingSummary) -> str:
+    """Say which categories made up most of a month's total."""
+    analysis = next(
+        (
+            result
+            for result in verified_results(state, "category_analysis")
+            if result.period == summary.period and result.total_spending == summary.total
+        ),
+        None,
+    )
+    if analysis is None or not analysis.category_totals or not summary.total:
+        return " I couldn't verify what made up that total."
+    top, share = [], Decimal("0")
+    for entry in analysis.category_totals[:3]:
+        top.append(entry)
+        share += entry.total / summary.total
+        if share >= Decimal("0.6"):
+            break
+    names = _join([f"{e.category} ({_format_amount(e.total, analysis.currency)})" for e in top])
+    percent = f"{share * 100:.0f}%"
+    if len(top) == 1:
+        return f" The largest part was {names}, {percent} of the total."
+    return f" The largest parts were {names}, together {percent} of the total."
+
+
+def _describe_category_analysis(state: AgentState, result: CategoryAnalysis) -> str:
     label = _period_label(result.period)
     if result.status is ResultStatus.EMPTY:
-        return f"No categorized spending was found for {label}."
+        return _nothing_found(state, "categorized spending", label)
     total = _format_amount(result.total_spending, result.currency)
-    top = result.category_totals[:3]
+    if state.categories:
+        parts = [
+            _describe_one_category(result, word, category, label)
+            for word, category in state.categories
+        ]
+        parts.append(f"Total spending for {label} was {total}.")
+        if result.uncovered_transaction_count:
+            parts.append(_uncategorized_note(result))
+        return " ".join(parts)
+
+    entries = result.category_totals
+    shown = entries if state.limit is None else entries[: state.limit]
     parts = [f"Spending for {label} totalled {total}."]
-    if top:
+    if shown:
         evidence = ", ".join(
             f"{entry.category} {_format_amount(entry.total, result.currency)}"
-            for entry in top
+            for entry in shown
         )
-        parts.append(f"Top categories: {evidence}.")
+        count = (
+            f"All {len(entries)} categories"
+            if len(shown) == len(entries)
+            else f"Top {len(shown)} of {len(entries)} categories"
+        )
+        parts.append(f"{count}: {evidence}.")
+    if result.uncovered_transaction_count:
+        parts.append(_uncategorized_note(result))
     return " ".join(parts)
 
 
-def _describe_merchant_analysis(state: AgentState, obs) -> str:
-    result: MerchantAnalysis = obs.result
+def _uncategorized_note(result: CategoryAnalysis) -> str:
+    amount = _format_amount(result.uncovered_amount, result.currency)
+    return (
+        f"{result.uncovered_transaction_count} expense(s) totalling {amount} "
+        "have no category."
+    )
+
+
+def _describe_one_category(
+    result: CategoryAnalysis, word: str, category: str, label: str
+) -> str:
+    """Answer for a category the user named, saying so if it was mapped."""
+
+    def find(name: str):
+        pattern = re.compile(rf"\b{re.escape(name)}\b", re.IGNORECASE)
+        return [entry for entry in result.category_totals if pattern.search(entry.category)]
+
+    found, mapped = find(word), False
+    if not found and category != word:
+        found, mapped = find(category), True
+    if not found:
+        return f"You had no spending recorded under {category.capitalize()} in {label}."
+    listed = _join(
+        [
+            f"{_format_amount(entry.total, result.currency)} on {entry.category}"
+            for entry in found
+        ]
+    )
+    text = f"You spent {listed} in {label}."
+    if mapped:
+        names = _join([entry.category for entry in found])
+        text += f' Your data has no "{word}" category; {names} is the closest match.'
+    return text
+
+
+# Merchants listed when the user names neither a merchant nor a number.
+_DEFAULT_MERCHANTS = 3
+
+
+def _describe_merchant_analysis(state: AgentState, result: MerchantAnalysis) -> str:
     label = _period_label(result.period)
     if result.status is ResultStatus.EMPTY:
-        return f"No merchant spending was found for {label}."
+        return _nothing_found(state, "merchant spending", label)
+    if state.subject:
+        return _describe_named_merchant(result, state.subject, label)
     total = _format_amount(result.total_spending, result.currency)
-    top = result.merchants[:3]
+    entries = result.merchants
+    shown = entries[: state.limit or _DEFAULT_MERCHANTS]
     parts = [f"Spending for {label} totalled {total}."]
-    if top:
+    if shown:
         evidence = ", ".join(
             f"{entry.merchant} {_format_amount(entry.total, result.currency)}"
-            for entry in top
+            for entry in shown
         )
-        parts.append(f"Top merchants: {evidence}.")
+        parts.append(f"Top {len(shown)} of {len(entries)} merchants: {evidence}.")
     return " ".join(parts)
-def _describe_noteworthy(state: AgentState, obs) -> str:
-    result: NoteworthyAnalysis = obs.result
+
+
+def _describe_named_merchant(result: MerchantAnalysis, subject: str, label: str) -> str:
+    found = matching_merchants(result, subject)
+    text = ""
+    if found:
+        amount = _format_amount(
+            sum((entry.total for entry in found), Decimal("0")), result.currency
+        )
+        count = sum(entry.transaction_count for entry in found)
+        names = _join([entry.merchant for entry in found])
+        text = f"You spent {amount} at {names} in {label}, across {count} transaction(s)."
+    unmatched = unmatched_names(result, subject)
+    if not unmatched:
+        return text
+    quoted = " or ".join(f'"{name}"' for name in unmatched)
+    text = (
+        f"{text} You had no purchases recorded under {quoted} in {label}. "
+        f"I checked all {len(result.merchants)} merchants in that month."
+    ).strip()
+    if result.unattributed_transaction_count:
+        text += (
+            f" {result.unattributed_transaction_count} expense(s) have no merchant "
+            "name, so I can't rule those out."
+        )
+    return text
+
+
+def _describe_noteworthy(state: AgentState, result: NoteworthyAnalysis) -> str:
     label = _period_label(result.period)
     if result.status is ResultStatus.EMPTY:
-        return f"No noteworthy expenses were found for {label}."
+        return _nothing_found(state, "noteworthy expenses", label).replace(" was ", " were ", 1)
     total = _format_amount(result.total_spending, result.currency)
-    parts = [f"Spending for {label} totalled {total}. Largest expenses:"]
+    heading = "Largest expense:" if len(result.largest) == 1 else "Largest expenses:"
+    parts = [f"Spending for {label} totalled {total}. {heading}"]
     for entry in result.largest:
         merchant = entry.merchant or "unknown merchant"
         parts.append(
             f"  {entry.rank}. {_format_amount(entry.amount, result.currency)} "
             f"at {merchant} ({entry.description})"
         )
+    if state.limit is not None and len(result.largest) < state.limit:
+        parts.append(f"That is every expense recorded for {label}.")
     return "\n".join(parts)
 
 
-def _describe_period_comparison(state: AgentState, obs) -> str:
-    result: PeriodComparison = obs.result
-    if result.status is ResultStatus.EMPTY:
-        return "No spending was found in either period to compare."
+def _describe_missing_month(state: AgentState, comparison: PeriodComparison) -> str:
+    """Decline to compare when a month has no recorded spending, else "".
+
+    A month with no expenses in the data is usually a month the data does not
+    cover, not a month of zero spending, so no change is reported for it.
+    """
+    sides = (
+        (comparison.period_a, comparison.count_a, comparison.total_a),
+        (comparison.period_b, comparison.count_b, comparison.total_b),
+    )
+    empty = [_period_label(period) for period, count, _ in sides if not count]
+    if not empty:
+        return ""
+    names = " or ".join(dict.fromkeys(empty))
+    text = (
+        f"I can't make that comparison: no spending is recorded for {names} in your "
+        f"data, and missing data isn't the same as spending nothing.{_coverage(state)}"
+    )
+    for period, count, total in sides:
+        if count:
+            amount = _format_amount(total, comparison.currency)
+            text += f" Spending for {_period_label(period)} was {amount}."
+    return text + f" To compare, please add a statement or transaction data for {names}."
+
+
+def _describe_period_comparison(state: AgentState, result: PeriodComparison) -> str:
+    missing = _describe_missing_month(state, result)
+    if missing:
+        return missing
+    if state.explain:
+        return _describe_spending_change(state, result)
     label_a = _period_label(result.period_a)
     label_b = _period_label(result.period_b)
     total_a = _format_amount(result.total_a, result.currency)
@@ -105,80 +278,62 @@ def _describe_period_comparison(state: AgentState, obs) -> str:
         f"{label_a}: {total_a}; {label_b}: {total_b}. "
         f"Change: {_format_amount(result.absolute_difference, result.currency)} "
         f"({result.change_direction})."
-    ) + _missing_data_note(result)
-
-
-def _missing_data_note(comparison: PeriodComparison) -> str:
-    """Flag a comparison side with no recorded spending.
-
-    A month with no expenses in the data is usually a month the data does not
-    cover, not a month of zero spending, so the change should not be read as
-    real growth or decline.
-    """
-    empty = [
-        _period_label(period)
-        for period, count in ((comparison.period_a, comparison.count_a),
-                              (comparison.period_b, comparison.count_b))
-        if count == 0
-    ]
-    if not empty:
-        return ""
-    return (
-        f" Note: no spending is recorded for {' or '.join(empty)} in your data, "
-        "so this change may reflect missing data rather than a real change."
     )
-def _describe_spending_change(state: AgentState) -> str:
-    """Build the evidence-based spending-change explanation."""
-    comparison_obs = state.observation_for("period_comparison")
-    if comparison_obs is None or not comparison_obs.success:
-        return "Could not determine the spending change."
 
-    comparison: PeriodComparison = comparison_obs.result
-    note = _missing_data_note(comparison)
+
+def _describe_spending_change(state: AgentState, comparison: PeriodComparison) -> str:
+    """Say how much spending changed and which parts of it moved."""
+    missing = _describe_missing_month(state, comparison)
+    if missing:
+        return missing
     if comparison.change_direction == "no_change":
-        return "Spending did not change meaningfully between the periods." + note
-    if comparison.change_direction == "decrease":
-        amount = _format_amount(
-            abs(comparison.absolute_difference), comparison.currency
-        )
-        return (
-            f"Spending decreased by {amount} from "
-            f"{_period_label(comparison.period_a)} to {_period_label(comparison.period_b)}."
-        ) + note
+        return "Spending did not change meaningfully between the periods."
 
-    label_b = _period_label(comparison.period_b)
-    amount = _format_amount(comparison.absolute_difference, comparison.currency)
-    parts = [f"Spending increased by {amount} in {label_b}."]
+    currency = comparison.currency
+    verb = "decreased" if comparison.change_direction == "decrease" else "increased"
+    text = (
+        f"Spending {verb} by {_format_amount(abs(comparison.absolute_difference), currency)} "
+        f"from {_period_label(comparison.period_a)} to {_period_label(comparison.period_b)} "
+        f"({_format_amount(comparison.total_a, currency)} to "
+        f"{_format_amount(comparison.total_b, currency)})."
+    )
+    categories = changes_between(state, comparison, "category_analysis")
+    if not categories:
+        return text + " I couldn't verify which categories changed."
 
-    cat_obs = state.observation_for("category_analysis")
-    if cat_obs is not None and cat_obs.success:
-        cat_result: CategoryAnalysis = cat_obs.result
-        top_cats = cat_result.category_totals[:3]
-        if top_cats:
-            evidence = ", ".join(
-                f"{entry.category} {_format_amount(entry.total, cat_result.currency)}"
-                for entry in top_cats
-            )
-            parts.append(f"Top category contributors: {evidence}.")
+    sign = comparison.absolute_difference
+    same = [change for change in categories if (change.amount > 0) == (sign > 0)]
+    opposite = [change for change in categories if (change.amount > 0) != (sign > 0)]
+    text += f" By category, the biggest movers were {_list_changes(same, currency)}."
+    if opposite:
+        text += f" Partly offset by {_list_changes(opposite, currency)}."
+    merchants = changes_between(state, comparison, "merchant_analysis")
+    if merchants:
+        text += f" By merchant: {_list_changes(merchants, currency)}."
+    return text
 
-    merch_obs = state.observation_for("merchant_analysis")
-    if merch_obs is not None and merch_obs.success:
-        merch_result: MerchantAnalysis = merch_obs.result
-        top_merch = merch_result.merchants[:3]
-        if top_merch:
-            evidence = ", ".join(
-                f"{entry.merchant} {_format_amount(entry.total, merch_result.currency)}"
-                for entry in top_merch
-            )
-            parts.append(f"Top merchant contributors: {evidence}.")
 
-    return " ".join(parts) + note
+def _list_changes(changes: list[Change], currency: str, shown: int = 3) -> str:
+    """List the largest changes, and say how many smaller ones are left out."""
+    items = [
+        f"{'no category or merchant' if change.name == UNLABELLED else change.name} "
+        f"{'up' if change.amount > 0 else 'down'} "
+        f"{_format_amount(abs(change.amount), currency)}"
+        for change in changes[:shown]
+    ]
+    rest = len(changes) - len(items)
+    if rest:
+        items.append(f"{rest} smaller change{'s' if rest > 1 else ''}")
+    return _join(items)
+
+
 _DESCRIBERS = {
     Intent.SPENDING_SUMMARY: ("spending_summary", _describe_spending_summary),
     Intent.CATEGORY_ANALYSIS: ("category_analysis", _describe_category_analysis),
     Intent.MERCHANT_ANALYSIS: ("merchant_analysis", _describe_merchant_analysis),
     Intent.NOTEWORTHY_TRANSACTIONS: ("noteworthy_transactions", _describe_noteworthy),
     Intent.PERIOD_COMPARISON: ("period_comparison", _describe_period_comparison),
+    Intent.SPENDING_CHANGE_EXPLANATION: ("period_comparison", _describe_spending_change),
 }
 
 
@@ -192,8 +347,13 @@ def generate_response(state: AgentState) -> str:
         )
 
     if state.response_status is ResponseStatus.AMBIGUOUS:
+        if state.clarification:
+            return state.clarification
         if not state.periods:
-            return "Your request is ambiguous: no time period was recognized."
+            return (
+                "Your request is ambiguous: no time period was recognized. "
+                f"Which month do you mean?{_coverage(state)}"
+            )
         return (
             "Your request is ambiguous: it asks about a spending change but "
             "names a single analysis. Which two months should I compare? For "
@@ -204,19 +364,77 @@ def generate_response(state: AgentState) -> str:
         errors = "; ".join(state.errors) or "unknown error"
         return f"The request could not be completed. Errors: {errors}"
 
-    if state.intent is Intent.SPENDING_CHANGE_EXPLANATION:
-        return _describe_spending_change(state)
-
     entry = _DESCRIBERS.get(state.intent)
     if entry is None:
         return "No response could be generated."
 
     action_name, describer = entry
     obs = state.observation_for(action_name)
-    if obs is None or not obs.success:
+    if obs is None or not obs.success and not verified_results(state, action_name):
         return "No verified result was available to answer the request."
 
-    if not state.verified(action_name):
+    if action_name == "period_comparison":
+        results = verified_results(state, action_name)[-1:]
+    else:
+        results = results_by_period(state, action_name)
+    if not results:
         return "The analytical result could not be verified."
 
-    return describer(state, obs)
+    parts = [describer(state, result) for result in results]
+    if len(results) > 1:
+        # The coverage note is the same for every empty month: say it once.
+        coverage = _coverage(state)
+        if coverage and sum(part.endswith(coverage) for part in parts) > 1:
+            parts = [part.removesuffix(coverage) for part in parts] + [coverage.strip()]
+        parts[:0] = _describe_combined(state, results)
+    if action_name != "period_comparison":
+        missing = [_period_label(period) for period in missing_periods(state, action_name)]
+        if missing:
+            parts.append(f"I couldn't verify {_join(missing)}, so it isn't included here.")
+    parts.extend(_scope_note(state))
+    return "\n".join(parts)
+
+
+def _describe_combined(state: AgentState, results: list[object]) -> list[str]:
+    """The total over every requested month that has spending."""
+    if state.intent is Intent.SPENDING_SUMMARY:
+        total = combined_total(results)
+        lead = "You spent {amount} in {months} combined."
+        used = [result for result in results if result.status is ResultStatus.SUCCESS]
+    elif state.intent is Intent.MERCHANT_ANALYSIS and state.subject:
+        used = [result for result in results if matching_merchants(result, state.subject)]
+        same_currency = len({result.currency for result in used}) == 1
+        total = (
+            sum(
+                (
+                    entry.total
+                    for result in used
+                    for entry in matching_merchants(result, state.subject)
+                ),
+                Decimal("0"),
+            )
+            if len(used) > 1 and same_currency
+            else None
+        )
+        lead = f'You spent {{amount}} under "{state.subject}" in {{months}} combined.'
+    else:
+        return []
+    if total is None:
+        return []
+    months = _join([_period_label(result.period) for result in used])
+    return [lead.format(amount=_format_amount(total, used[0].currency), months=months)]
+
+
+def _scope_note(state: AgentState) -> list[str]:
+    """Own up when a named merchant or category did not narrow the answer."""
+    if state.intent not in (
+        Intent.NOTEWORTHY_TRANSACTIONS,
+        Intent.PERIOD_COMPARISON,
+        Intent.SPENDING_CHANGE_EXPLANATION,
+    ):
+        return []
+    names = [state.subject] if state.subject else []
+    names += [category.capitalize() for _, category in state.categories]
+    if not names:
+        return []
+    return [f"This covers all your spending, not only {_join(list(dict.fromkeys(names)))}."]
