@@ -428,6 +428,18 @@ Each decision record should contain:
 - **Consequences:** One user and one in-memory dataset per server; no authentication, so non-local binding prints a warning. The committed build must be rebuilt when `web/` changes (`scripts/build_web.sh`); tests catch a broken build but not a stale one. Frontend behaviour is verified via API tests, strict typechecking, and the DevTools screenshot script rather than a JS test runner.
 - **Related Documentation:** `docs/13_web_ui.md`, `web/`, `src/personal_finance_agent/web/`, `scripts/build_web.sh`, `scripts/ui_screenshots.mjs`
 
+### DEC-034 - Tax Engine: Versioned Rule Packs, Exact Computation, Independent Checks
+
+- **Date:** 2026-12-28
+- **Area:** Tax
+- **Status:** DECIDED
+- **Decision:** Add a `tax` package that computes individual income tax from a taxpayer profile and a *rule pack*: one JSON file per jurisdiction and tax year (`tax/packs/`) holding every rate, threshold, cap and deadline, plus the law it implements, the date it was verified, and its sources. Four engines interpret packs: `india` (old and new regimes, HRA, house property, 44AD/44ADA, special-rate capital gains with the basic-exemption shortfall, Chapter VI-A caps, s.87A rebate with marginal relief, surcharge with marginal relief and the 15% cap on gains, cess, s.288A/288B rounding), `us` (Form 1040 order incl. SE tax, QBI, SALT cap phase-down, OBBBA senior and non-itemizer charity deductions, QDCG stacking, CTC/ACTC, NIIT, Additional Medicare), `uk` (rUK bands, allowance taper, savings starting rate and PSA, dividend allowance, band extension for pension/Gift Aid, CGT, Class 1/4 NIC) and `generic` (slabs, capped deductions, tapered offsets, levies, cess) so any other country can be added as data (`PFA_TAX_PACKS`, `TEMPLATE.generic.json`). Packs shipped: IN 2025-26 (1961 Act) and 2026-27 (Income-tax Act, 2025 with new section numbers), US 2025 and 2026, UK 2025-26 and 2026-27, AU 2025-26 and 2026-27. Every computation is re-derived by `verify.py` (quick-deduction slab formula, breakdown continuity, caps, tax identity, ledger, balance) and labelled verified/failed.
+- **Context / Problem:** The user wants the agent to handle a chartered accountant's work when people file returns in any country. Tax law changes every year, so hard-coded rates go stale silently; a wrong tax figure is worse than no figure.
+- **Alternatives Considered:** Hard-coding rates in Python (rejected: stale silently, unreviewable by non-programmers); an LLM answering tax questions directly (rejected: unverifiable arithmetic and invented rules); one fully generic engine for all countries (rejected: India's rebate/surcharge marginal relief and the UK's income ordering can't be expressed faithfully as flat slabs); a third-party tax-calculation API (rejected: privacy and an external dependency).
+- **Rationale:** Rules as dated, sourced data make every figure traceable to a law and a verification date, and let a professional update a year without touching code. Exact `Decimal` arithmetic plus an independent second computation keeps the project's core promise: no number is shown as verified unless it was checked.
+- **Consequences:** Packs must be refreshed each budget/finance act; uncertain items (e.g. some 2025 Act section numbers, Finance Act 2026 revised-return window) are marked "verify" in the pack rather than presented as settled. Simplifications are listed in each pack's notes and surfaced as warnings on the computation (e.g. US state tax, AMT, Scottish rates, agricultural-income partial integration are not modelled). Outputs are estimates for preparation and review, carried with a disclaimer.
+- **Related Documentation:** `docs/14_tax_assistant.md`, `src/personal_finance_agent/tax/`, `tests/test_tax_engine.py`
+
 ## 5. Decisions by Engineering Area
 
 | Area | Current Status |
@@ -459,6 +471,7 @@ Each decision record should contain:
 | Containerization | Future consideration; not required initially |
 | Security / Privacy | Initial principles decided; implementation TBD |
 | Multi-Agent Architecture | Future consideration; not part of the MVP |
+| Tax | Rule-pack tax engine for IN/US/UK plus a generic engine for any country, with independent verification (DEC-034) |
 
 TBD items are not decisions. They remain open until a later requirement, implementation result, or evaluation establishes a justified choice.
 
@@ -492,6 +505,7 @@ No superseded decisions yet.
 | 2026-12-26 | Milestone 7 completed: execution ids and timing, structured lifecycle events, `execution_completed` summaries, categorized errors in both agent paths, unexpected-exception containment, opt-in logging (`-v`, `--log-file`, JSON lines) with request redaction, and central `config.py` with `PFA_*` environment variables. | Make every execution inspectable and keep failures from silently becoming answers or crashes. | DEC-031 |
 | 2026-12-26 | Statement import: PDF/text bank and card statements parsed, directions resolved (markers, columns, convention, running-balance solving), and reconciled to the cent against every printed balance and total; failures located by page and line; `import` command and statement support in `ask`/`chat`/`check`; `pypdf` optional extra bundled into the skill; synthetic statement generator and committed sample PDFs. | Let users analyze the statements they actually have without trusting unverified extraction. | DEC-032 |
 | 2026-12-26 | Local web UI: `personal-finance-agent serve` with a stdlib JSON API (dataset, upload, verified month overview, ask) and a React + TypeScript app (data rail with statement receipt, overview with verified charts, ask panel with proof trail and "Show the work"); local-only protections; committed build; API tests and a DevTools-driven screenshot script. | Let the agent be used and tested as a person would, with its verification visible. | DEC-033 |
+| 2026-12-28 | Tax engine: versioned JSON rule packs (IN 2025-26/2026-27, US 2025/2026, UK 2025-26/2026-27, AU 2025-26/2026-27, generic template), taxpayer profile with field-level evidence, India/US/UK/generic engines, regime comparison with old-regime break-even, and independent verification; 39 hand-computed tests. | Let the agent do a chartered accountant's computation for any country, with every figure traceable and rechecked. | DEC-034 |
 
 ## 8. Future Decision Areas
 

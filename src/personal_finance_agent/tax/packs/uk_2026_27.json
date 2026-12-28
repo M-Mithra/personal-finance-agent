@@ -1,0 +1,139 @@
+{
+  "id": "UK-2026-27",
+  "engine": "uk",
+  "jurisdiction": "UK",
+  "country": "United Kingdom",
+  "tax_year": "2026-27",
+  "label": "Tax year 2026-27 (6 April 2026 to 5 April 2027)",
+  "currency": "GBP",
+  "period": {
+    "start": "2026-04-06",
+    "end": "2027-04-05"
+  },
+  "law": "Income Tax Act 2007, ITTOIA 2005 and SSCBA 1992 as amended",
+  "verified_on": "2026-12-28",
+  "status": "current",
+  "sources": [
+    {
+      "title": "GOV.UK: Income Tax rates and allowances",
+      "url": "https://www.gov.uk/government/publications/rates-and-allowances-income-tax/income-tax-rates-and-allowances-current-and-past"
+    },
+    {
+      "title": "LITRG: tax and NIC rates and bands",
+      "url": "https://www.litrg.org.uk/tax-nic/tax-introduction/tax-and-nic-rates-and-bands"
+    }
+  ],
+  "notes": [
+    "England, Wales and Northern Ireland rates. Scottish taxpayers pay different rates on non-savings income; that is not modeled.",
+    "Class 1 NIC is estimated on annual earnings; employers deduct it per pay period, so the real figure can differ.",
+    "Personal allowance, basic-rate band and NIC thresholds are frozen until April 2031."
+  ],
+  "deadlines": [
+    {
+      "key": "poa1",
+      "label": "1st payment on account (50% of 2025-26 Self Assessment tax)",
+      "date": "2027-01-31",
+      "kind": "installment",
+      "share_pct": 50
+    },
+    {
+      "key": "poa2",
+      "label": "2nd payment on account",
+      "date": "2027-07-31",
+      "kind": "installment",
+      "share_pct": 100
+    },
+    {
+      "key": "register",
+      "label": "Register for Self Assessment if new to it",
+      "date": "2027-10-05",
+      "kind": "registration"
+    },
+    {
+      "key": "paper",
+      "label": "Paper Self Assessment return",
+      "date": "2027-10-31",
+      "kind": "filing",
+      "applies_to": "paper"
+    },
+    {
+      "key": "online",
+      "label": "Online Self Assessment return and balancing payment",
+      "date": "2028-01-31",
+      "kind": "filing"
+    }
+  ],
+  "params": {
+    "personal_allowance": 12570,
+    "allowance_taper": {
+      "threshold": 100000,
+      "pct": 50
+    },
+    "brackets": [
+      [
+        0,
+        37700,
+        20
+      ],
+      [
+        37700,
+        125140,
+        40
+      ],
+      [
+        125140,
+        null,
+        45
+      ]
+    ],
+    "savings": {
+      "starting_rate_band": 5000,
+      "personal_savings_allowance": {
+        "basic": 1000,
+        "higher": 500,
+        "additional": 0
+      }
+    },
+    "dividends": {
+      "allowance": 500,
+      "rates": {
+        "basic": 10.75,
+        "higher": 35.75,
+        "additional": 39.35
+      }
+    },
+    "capital_gains": {
+      "annual_exempt": 3000,
+      "basic_rate": 18,
+      "higher_rate": 24
+    },
+    "nic": {
+      "class1": {
+        "primary_threshold": 12570,
+        "upper_limit": 50270,
+        "main_pct": 8,
+        "upper_pct": 2
+      },
+      "class4": {
+        "lower_limit": 12570,
+        "upper_limit": 50270,
+        "main_pct": 6,
+        "upper_pct": 2
+      }
+    },
+    "allowances": {
+      "trading": 1000,
+      "property": 1000
+    },
+    "self_assessment": {
+      "untaxed_income_limit": 2500,
+      "dividends_limit": 10000,
+      "savings_limit": 10000,
+      "capital_gains_proceeds_limit": 50000
+    },
+    "payments_on_account": {
+      "min_liability": 1000,
+      "collected_at_source_pct": 80
+    }
+  }
+}

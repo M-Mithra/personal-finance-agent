@@ -1,0 +1,110 @@
+{
+  "id": "AU-2025-26",
+  "engine": "generic",
+  "jurisdiction": "AU",
+  "country": "Australia",
+  "tax_year": "2025-26",
+  "label": "Income year 2025-26 (1 July 2025 to 30 June 2026)",
+  "currency": "AUD",
+  "period": {
+    "start": "2025-07-01",
+    "end": "2026-06-30"
+  },
+  "law": "Income Tax Rates Act 1986 (resident individuals)",
+  "verified_on": "2026-12-28",
+  "status": "final",
+  "sources": [
+    {
+      "title": "ATO: tax rates for Australian residents",
+      "url": "https://www.ato.gov.au/tax-rates-and-codes/tax-rates-australian-residents"
+    }
+  ],
+  "notes": [
+    "Example of the generic engine: resident slabs, the low income tax offset and a flat 2% Medicare levy.",
+    "Not modeled: Medicare levy low-income reduction and surcharge, HELP repayments, franking credits, CGT discount."
+  ],
+  "deadlines": [
+    {
+      "key": "lodge",
+      "label": "Lodge your own tax return (later if you use a registered tax agent)",
+      "date": "2026-10-31",
+      "kind": "filing"
+    }
+  ],
+  "params": {
+    "slabs": {
+      "resident": [
+        [
+          0,
+          18200,
+          0
+        ],
+        [
+          18200,
+          45000,
+          16
+        ],
+        [
+          45000,
+          135000,
+          30
+        ],
+        [
+          135000,
+          190000,
+          37
+        ],
+        [
+          190000,
+          null,
+          45
+        ]
+      ]
+    },
+    "default_slab_set": "resident",
+    "standard_deduction": 0,
+    "deductions": {
+      "work_expenses": {
+        "label": "Work-related expenses",
+        "cap": null
+      },
+      "donations": {
+        "label": "Gifts to deductible gift recipients",
+        "cap": null
+      }
+    },
+    "offsets": [
+      {
+        "key": "lito",
+        "label": "Low income tax offset",
+        "max": 700,
+        "taper": [
+          [
+            37500,
+            5
+          ],
+          [
+            45000,
+            1.5
+          ]
+        ]
+      }
+    ],
+    "levies": [
+      {
+        "key": "medicare",
+        "label": "Medicare levy",
+        "pct": 2,
+        "on": "taxable_income"
+      }
+    ],
+    "income_types": [
+      "salary",
+      "interest",
+      "dividends",
+      "rent",
+      "business",
+      "other"
+    ]
+  }
+}

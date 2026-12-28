@@ -1,0 +1,87 @@
+{
+  "id": "XX-2026",
+  "engine": "generic",
+  "jurisdiction": "XX",
+  "country": "Your country",
+  "tax_year": "2026",
+  "label": "Tax year 2026",
+  "currency": "XXX",
+  "period": {
+    "start": "2026-01-01",
+    "end": "2026-12-31"
+  },
+  "law": "Name of the statute and the finance act these figures come from",
+  "verified_on": "2026-12-28",
+  "status": "draft",
+  "sources": [
+    {
+      "title": "Official rates page",
+      "url": "https://example.gov/tax-rates"
+    }
+  ],
+  "notes": [
+    "Copy this file to a folder named in PFA_TAX_PACKS, rename it (not starting with TEMPLATE), and fill in the figures."
+  ],
+  "deadlines": [
+    {
+      "key": "file",
+      "label": "File the annual return",
+      "date": "2027-04-30",
+      "kind": "filing"
+    }
+  ],
+  "params": {
+    "slabs": {
+      "default": [
+        [
+          0,
+          10000,
+          0
+        ],
+        [
+          10000,
+          50000,
+          20
+        ],
+        [
+          50000,
+          null,
+          40
+        ]
+      ]
+    },
+    "default_slab_set": "default",
+    "standard_deduction": 0,
+    "deductions": {
+      "pension": {
+        "label": "Pension contributions",
+        "cap": 5000
+      }
+    },
+    "offsets": [
+      {
+        "key": "low_income",
+        "label": "Low income offset",
+        "max": 0,
+        "taper": []
+      }
+    ],
+    "levies": [
+      {
+        "key": "health",
+        "label": "Health levy",
+        "pct": 0,
+        "on": "taxable_income"
+      }
+    ],
+    "cess_pct": 0,
+    "income_types": [
+      "salary",
+      "interest",
+      "dividends",
+      "rent",
+      "business",
+      "other"
+    ]
+  }
+}
