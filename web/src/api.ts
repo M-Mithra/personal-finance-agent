@@ -1,0 +1,61 @@
+import type { Answer, Dataset, Health, Overview, StatementReport } from "./types";
+
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+    readonly statement?: StatementReport,
+  ) {
+    super(message);
+  }
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(path, init);
+  } catch {
+    throw new ApiError("Can't reach the local server. Is `personal-finance-agent serve` running?", 0);
+  }
+  const text = await response.text();
+  let data: unknown = null;
+  try {
+    data = text ? JSON.parse(text) : null;
+  } catch {
+    throw new ApiError(`Unexpected response from the server (${response.status}).`, response.status);
+  }
+  if (!response.ok) {
+    const body = (data ?? {}) as { error?: string; statement?: StatementReport };
+    throw new ApiError(body.error ?? `Request failed (${response.status}).`, response.status, body.statement);
+  }
+  return data as T;
+}
+
+export interface StatementOptions {
+  currency?: string;
+  date_order?: "dmy" | "mdy" | "";
+  year?: string;
+  account_type?: "bank" | "card" | "";
+}
+
+export const api = {
+  health: () => request<Health>("/api/health"),
+  dataset: () => request<Dataset>("/api/dataset"),
+  useSample: () => request<Dataset>("/api/dataset/sample", { method: "POST" }),
+  overview: (month: string) => request<Overview>(`/api/overview?month=${encodeURIComponent(month)}`),
+  upload: (file: File, options: StatementOptions) => {
+    const query = new URLSearchParams();
+    for (const [key, value] of Object.entries(options)) if (value) query.set(key, String(value));
+    return request<Dataset>(`/api/dataset/upload?${query}`, {
+      method: "POST",
+      headers: { "X-Filename": encodeURIComponent(file.name) },
+      body: file,
+    });
+  },
+  ask: (question: string, provider: string | null) =>
+    request<Answer>("/api/ask", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ question, provider }),
+    }),
+};

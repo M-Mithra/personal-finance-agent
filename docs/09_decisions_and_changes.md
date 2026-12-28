@@ -416,6 +416,18 @@ Each decision record should contain:
 - **Consequences:** Only statements with a text layer, two-decimal amounts, and dated rows are supported (see docs/12 section 8). Merchant names and transfer/refund labels are heuristics and are listed for review. Real bank PDFs have not been tested yet; the reconciliation gate is designed so that layouts the parser misreads fail loudly rather than producing wrong data. The skill zip grows to about 560 KB.
 - **Related Documentation:** `docs/12_statement_import.md`, `src/personal_finance_agent/statements/`, `scripts/make_sample_statements.py`, `scripts/demo_statement_import.sh`
 
+### DEC-033 - Local Web UI (React + Standard-Library API Server)
+
+- **Date:** 2026-12-26
+- **Area:** User Interface
+- **Status:** DECIDED
+- **Decision:** Add `personal-finance-agent serve`: a standard-library `ThreadingHTTPServer` (`web/server.py`) exposing a small JSON API (health, dataset, sample, upload, month overview, ask) and serving a React 18 + TypeScript + Vite single-page app built from `web/` into `src/personal_finance_agent/web/static/`, which is committed so users need no Node.js. The server reuses the CLI loaders, the agent's `answer()`, and the runtime tools with `verify_for`, so the UI shows exactly what the CLI computes, including per-block verification trust. It binds to 127.0.0.1, rejects foreign `Host` headers and cross-origin POSTs, caps uploads at 20 MB, deletes uploads after parsing, and keeps data in memory only. The UI has no UI framework, chart library, web fonts, or external requests; charts follow the data-viz rules (single validated hue, table views, tooltips, icon-plus-label status).
+- **Context / Problem:** Testing the agent as a user needs an interface; the CLI hides the verification evidence that makes the agent trustworthy. The user asked for a neat, creative, professional React UI.
+- **Alternatives Considered:** FastAPI/Flask backend (rejected: new runtime dependencies for a single-user local server); a Streamlit/Gradio app (rejected: less control over design and verification display, heavy dependencies); serving the UI from a CDN (rejected: external requests and privacy); not committing the build (rejected: users would need Node.js).
+- **Rationale:** The standard-library server keeps the core dependency-free and reuses every existing layer, so the UI cannot drift from the CLI. Showing proof (verified chips, the reconciliation receipt, the proof trail, "Show the work") turns the project's verification guarantees into something a user can see.
+- **Consequences:** One user and one in-memory dataset per server; no authentication, so non-local binding prints a warning. The committed build must be rebuilt when `web/` changes (`scripts/build_web.sh`); tests catch a broken build but not a stale one. Frontend behaviour is verified via API tests, strict typechecking, and the DevTools screenshot script rather than a JS test runner.
+- **Related Documentation:** `docs/13_web_ui.md`, `web/`, `src/personal_finance_agent/web/`, `scripts/build_web.sh`, `scripts/ui_screenshots.mjs`
+
 ## 5. Decisions by Engineering Area
 
 | Area | Current Status |
@@ -438,7 +450,7 @@ Each decision record should contain:
 | RAG | OPEN/TBD; not required initially unless justified |
 | Database | OPEN/TBD; not required initially |
 | External APIs | OPEN/TBD |
-| User Interface | CLI decided (DEC-027: `ask`, `chat`, `check`, JSON output); graphical/web UI OPEN/TBD |
+| User Interface | CLI (DEC-027) and local web UI (DEC-033: React app + stdlib JSON API via `serve`) |
 | Configuration | Implemented (DEC-031): `config.py`, defaults < `PFA_*` environment < CLI flags; secrets stay with provider adapters |
 | Testing Strategy | Initial strategy decided |
 | Evaluation Strategy | Initial strategy decided |
@@ -479,6 +491,7 @@ No superseded decisions yet.
 | 2026-12-26 | Licensed under PolyForm Noncommercial 1.0.0; agent packaged as a bundled SKILL.md skill (`scripts/build_skill.py`, `skill/`), with a draft marketplace listing and standalone bundle tests. | Enable monetized distribution while keeping the code public for noncommercial use. | DEC-029, DEC-030 |
 | 2026-12-26 | Milestone 7 completed: execution ids and timing, structured lifecycle events, `execution_completed` summaries, categorized errors in both agent paths, unexpected-exception containment, opt-in logging (`-v`, `--log-file`, JSON lines) with request redaction, and central `config.py` with `PFA_*` environment variables. | Make every execution inspectable and keep failures from silently becoming answers or crashes. | DEC-031 |
 | 2026-12-26 | Statement import: PDF/text bank and card statements parsed, directions resolved (markers, columns, convention, running-balance solving), and reconciled to the cent against every printed balance and total; failures located by page and line; `import` command and statement support in `ask`/`chat`/`check`; `pypdf` optional extra bundled into the skill; synthetic statement generator and committed sample PDFs. | Let users analyze the statements they actually have without trusting unverified extraction. | DEC-032 |
+| 2026-12-26 | Local web UI: `personal-finance-agent serve` with a stdlib JSON API (dataset, upload, verified month overview, ask) and a React + TypeScript app (data rail with statement receipt, overview with verified charts, ask panel with proof trail and "Show the work"); local-only protections; committed build; API tests and a DevTools-driven screenshot script. | Let the agent be used and tested as a person would, with its verification visible. | DEC-033 |
 
 ## 8. Future Decision Areas
 
@@ -497,7 +510,6 @@ The following areas will require decisions as implementation and evaluation prog
 - Evaluation metrics and thresholds.
 - Security implementation.
 - Deployment target.
-- User interface.
 - Persistence and retention.
 - External integrations.
 - Possible multi-agent evolution.

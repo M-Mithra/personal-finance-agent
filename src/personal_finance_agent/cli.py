@@ -124,23 +124,28 @@ def _first_failure(report: dict[str, object]) -> str:
     return (failed or report["issues"] or report["notes"] or ["no balances to check against"])[0]
 
 
-def load_statement(path: Path, options: StatementOptions | None = None) -> DataReport:
-    """Import a statement and use it only if it reconciles against itself."""
+def report_from_import(path: Path, result) -> DataReport:
+    """Validate and normalize a reconciled import's rows like any CSV."""
     from .data import RawRecord
 
-    result = _import(path, options or StatementOptions())
-    report = result.report()
-    if not result.reconciliation.ok:
-        raise CLIError(
-            f"{path} does not reconcile ({report['status']}): {_first_failure(report)}\n"
-            f"Run `personal-finance-agent import {path}` for the full report."
-        )
     raw = [RawRecord(index, row, f"{path.name}:{row['transaction_id']}")
            for index, row in enumerate(result.rows, 1)]
     validated = validate_records(raw)
     return DataReport(path=path, is_sample=False,
                       transactions=tuple(normalize_records(validated.accepted)),
-                      rejected=validated.rejected, statement=report)
+                      rejected=validated.rejected, statement=result.report())
+
+
+def load_statement(path: Path, options: StatementOptions | None = None) -> DataReport:
+    """Import a statement and use it only if it reconciles against itself."""
+    result = _import(path, options or StatementOptions())
+    if not result.reconciliation.ok:
+        report = result.report()
+        raise CLIError(
+            f"{path} does not reconcile ({report['status']}): {_first_failure(report)}\n"
+            f"Run `personal-finance-agent import {path}` for the full report."
+        )
+    return report_from_import(path, result)
 
 
 def load_transactions(path: str | Path | None,
@@ -422,6 +427,35 @@ def _cmd_import(args: argparse.Namespace) -> int:
     return EXIT_OK if result.reconciliation.ok else EXIT_UNVERIFIED
 
 
+def _cmd_serve(args: argparse.Namespace) -> int:
+    from .web.server import STATIC_DIR, AppState, create_server
+
+    report = load_transactions(args.csv, StatementOptions.from_args(args))
+    name = "Sample data" if report.is_sample else report.path.name
+    if args.host not in {"127.0.0.1", "localhost", "::1"}:
+        print(f"Warning: binding to {args.host} exposes your financial data to other machines "
+              "on the network. There is no authentication.", file=sys.stderr)
+    try:
+        server = create_server(AppState(args.config, report, name), args.host, args.port)
+    except OSError as exc:
+        raise CLIError(f"could not listen on {args.host}:{args.port}: {exc}") from exc
+    url = f"http://{'localhost' if args.host in {'127.0.0.1', '::1'} else args.host}:{server.server_address[1]}/"
+    print(f"Personal Finance Agent UI: {url}  (Ctrl+C to stop)")
+    if not (STATIC_DIR / "index.html").is_file():
+        print("The UI is not built yet: run `bash scripts/build_web.sh`. The API is running.", file=sys.stderr)
+    if args.open:
+        import webbrowser
+
+        webbrowser.open(url)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        print()
+    finally:
+        server.server_close()
+    return EXIT_OK
+
+
 def _build_parser() -> argparse.ArgumentParser:
     from .llm.factory import DEFAULT_MODELS, PROVIDERS
 
@@ -488,6 +522,14 @@ def _build_parser() -> argparse.ArgumentParser:
     imp.add_argument("--log-file", default=None, help="also write events as JSON lines here")
     add_statement_args(imp)
     imp.set_defaults(handler=_cmd_import, csv=None)
+
+    serve = sub.add_parser("serve", help="open the web UI (local only)")
+    serve.add_argument("--host", default="127.0.0.1", help="interface to bind (default: 127.0.0.1)")
+    serve.add_argument("--port", type=int, default=8765, help="port (default: 8765; 0 = any free port)")
+    serve.add_argument("--open", action="store_true", help="open the UI in your browser")
+    add_data_args(serve)
+    add_agent_args(serve)
+    serve.set_defaults(handler=_cmd_serve)
     return parser
 
 

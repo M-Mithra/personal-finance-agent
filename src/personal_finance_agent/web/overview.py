@@ -1,0 +1,128 @@
+"""Month overview for the web UI, built from the same verified tools as the agent.
+
+Every figure on the dashboard comes from a deterministic tool and carries the
+trust label of its independent re-verification, exactly like agent answers.
+"""
+
+from __future__ import annotations
+
+from collections import Counter
+from collections.abc import Sequence
+from decimal import Decimal
+
+from ..models import Direction, Period, Transaction
+from ..runtime.checks import verify_for
+from ..runtime.tools import execute_tool
+
+__all__ = ["dataset_summary", "month_overview", "primary_currency"]
+
+
+def _money(value: Decimal | None) -> str | None:
+    return None if value is None else f"{value:.2f}"
+
+
+def primary_currency(transactions: Sequence[Transaction]) -> str | None:
+    counts = Counter(t.currency for t in transactions)
+    return counts.most_common(1)[0][0] if counts else None
+
+
+def _months(transactions: Sequence[Transaction]) -> list[str]:
+    return sorted({t.date.strftime("%Y-%m") for t in transactions})
+
+
+def _run(tool: str, transactions: Sequence[Transaction], **params):
+    result = execute_tool(tool, {"transactions": transactions, **params})
+    trust, _ = verify_for(tool, result, transactions)
+    return result, trust
+
+
+def dataset_summary(report, source_name: str) -> dict[str, object]:
+    """What is loaded: source, coverage, data quality, statement proof."""
+    transactions = report.transactions
+    currency = primary_currency(transactions)
+    monthly = []
+    for month, totals in report.monthly_spending().items():
+        monthly.append({"month": month, "total": _money(totals.get(currency, Decimal("0"))),
+                        "currency": currency})
+    date_range = report.date_range
+    return {
+        "source": source_name,
+        "kind": "sample" if report.is_sample else ("statement" if report.statement else "csv"),
+        "transactions": len(transactions),
+        "rejected_rows": len(report.rejected),
+        "rejected": [
+            {"row": r.row_number, "issues": [f"{i.field}: {i.message}" for i in r.issues]}
+            for r in report.rejected[:20]
+        ],
+        "date_range": list(date_range) if date_range else None,
+        "months": _months(transactions),
+        "currency": currency,
+        "currencies": sorted({t.currency for t in transactions}),
+        "directions": dict(Counter(t.direction.value for t in transactions)),
+        "monthly_spending": monthly,
+        "statement": report.statement,
+    }
+
+
+def month_overview(transactions: Sequence[Transaction], month: str) -> dict[str, object]:
+    """Totals, change vs the previous month, categories, merchants, largest."""
+    year, number = (int(part) for part in month.split("-"))
+    period = Period.for_month(year, number)
+    previous = Period.for_month(year - 1, 12) if number == 1 else Period.for_month(year, number - 1)
+    currency = primary_currency(transactions)
+    scoped = {"currency": currency}
+
+    summary, summary_trust = _run("spending_summary", transactions, period=period, **scoped)
+    categories, category_trust = _run("category_analysis", transactions, period=period, **scoped)
+    merchants, merchant_trust = _run("merchant_analysis", transactions, period=period, **scoped)
+    largest, largest_trust = _run("noteworthy_transactions", transactions, period=period, limit=5, **scoped)
+
+    has_previous = any(previous.contains(t.date) for t in transactions)
+    comparison = None
+    if has_previous:
+        result, trust = _run("period_comparison", transactions, period_a=previous, period_b=period, **scoped)
+        comparison = {
+            "previous_month": previous.label,
+            "previous_total": _money(result.total_a),
+            "absolute_difference": _money(result.absolute_difference),
+            "percentage_difference": _money(result.percentage_difference),
+            "direction": result.change_direction,
+            "trust": trust,
+        }
+
+    total = summary.total
+    return {
+        "month": period.label,
+        "currency": currency,
+        "mixed_currencies": len({t.currency for t in transactions}) > 1,
+        "summary": {"total": _money(total), "count": summary.transaction_count, "trust": summary_trust},
+        "comparison": comparison,
+        "categories": {
+            "trust": category_trust,
+            "items": [
+                {"name": entry.category, "total": _money(entry.total), "count": entry.transaction_count,
+                 "share": _money(entry.total / total * 100) if total else None}
+                for entry in categories.category_totals
+            ],
+            "uncategorized": _money(categories.uncovered_amount),
+        },
+        "merchants": {
+            "trust": merchant_trust,
+            "items": [
+                {"name": entry.merchant, "total": _money(entry.total), "count": entry.transaction_count}
+                for entry in merchants.merchants[:8]
+            ],
+        },
+        "largest": {
+            "trust": largest_trust,
+            "items": [
+                {"id": entry.transaction_id, "amount": _money(entry.amount),
+                 "merchant": entry.merchant, "description": entry.description,
+                 "category": entry.category, "date": entry.date.isoformat()}
+                for entry in largest.largest
+            ],
+        },
+        "income": _money(sum((t.amount for t in transactions if period.contains(t.date)
+                              and t.direction is Direction.INCOME and t.currency == currency),
+                             Decimal("0"))),
+    }

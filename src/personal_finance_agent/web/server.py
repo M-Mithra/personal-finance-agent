@@ -1,0 +1,325 @@
+"""Local web UI server: a small JSON API plus the built React app.
+
+Standard library only (``http.server``), single user, local by design:
+
+* binds to 127.0.0.1 by default;
+* rejects requests whose ``Host`` header isn't this server (DNS-rebinding
+  protection) and POSTs whose ``Origin`` isn't this server (so a website you
+  visit can't drive the API);
+* keeps the loaded dataset in memory only; uploaded files are written to a
+  private temporary file just long enough to parse, then deleted;
+* caps uploads at 20 MB.
+
+API (JSON):
+
+    GET  /api/health                 version, available model providers
+    GET  /api/dataset                what is loaded
+    POST /api/dataset/sample         load the bundled sample data
+    POST /api/dataset/upload         body = file bytes; X-Filename header;
+                                     optional ?currency=&date_order=&year=&account_type=
+    GET  /api/overview?month=YYYY-MM verified month overview
+    POST /api/ask                    {"question": "...", "provider": null|"ollama"|"gemini"}
+"""
+
+from __future__ import annotations
+
+import json
+import mimetypes
+import os
+import tempfile
+import threading
+import urllib.parse
+import urllib.request
+from dataclasses import dataclass, field
+from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any
+
+from .. import __version__
+from ..cli import (
+    CLIError,
+    DataReport,
+    StatementOptions,
+    STATEMENT_SUFFIXES,
+    _import,
+    answer,
+    load_transactions,
+    report_from_import,
+    state_to_dict,
+)
+from ..config import AppConfig
+from ..runtime.llm_loop import summarise_observation_for_llm
+from .overview import dataset_summary, month_overview
+
+__all__ = ["AppState", "create_server", "STATIC_DIR"]
+
+STATIC_DIR = Path(__file__).resolve().parent / "static"
+MAX_UPLOAD_BYTES = 20 * 1024 * 1024
+MAX_JSON_BYTES = 64 * 1024
+_LOCAL_HOSTS = {"127.0.0.1", "localhost", "[::1]", "::1"}
+
+
+@dataclass
+class AppState:
+    """The one dataset this server is working with, plus cached model clients."""
+
+    config: AppConfig
+    report: DataReport
+    source_name: str
+    lock: threading.Lock = field(default_factory=threading.Lock)
+    clients: dict[str, Any] = field(default_factory=dict)
+
+    def client_for(self, provider: str | None):
+        if provider is None:
+            return None
+        if provider not in self.clients:
+            from ..llm.factory import create_llm_client
+
+            self.clients[provider] = create_llm_client(
+                provider,
+                model=self.config.model if provider == self.config.provider else None,
+                base_url=self.config.ollama_base_url, timeout=self.config.timeout,
+            )
+        return self.clients[provider]
+
+
+def _providers(config: AppConfig) -> list[dict[str, object]]:
+    """Which model providers can be used right now (cheap checks, no model calls)."""
+    from ..llm.factory import DEFAULT_MODELS
+
+    ollama_url = (config.ollama_base_url or "http://localhost:11434").rstrip("/")
+    try:
+        with urllib.request.urlopen(ollama_url + "/", timeout=0.5):
+            ollama_ok, ollama_note = True, "local Ollama server reachable"
+    except Exception:  # noqa: BLE001 - any failure means "not available"
+        ollama_ok, ollama_note = False, f"no Ollama server at {ollama_url}"
+    try:
+        import google.genai  # noqa: F401
+        genai_installed = True
+    except ImportError:
+        genai_installed = False
+    gemini_ok = genai_installed and bool(os.environ.get("GEMINI_API_KEY"))
+    gemini_note = ("sends transaction summaries to Google" if gemini_ok else
+                   "needs GEMINI_API_KEY" if genai_installed else "needs the 'gemini' extra")
+    return [
+        {"id": None, "label": "Deterministic", "available": True,
+         "note": "no model; answers computed and verified locally"},
+        {"id": "ollama", "label": f"Ollama · {config.model if config.provider == 'ollama' and config.model else DEFAULT_MODELS['ollama']}",
+         "available": ollama_ok, "note": ollama_note},
+        {"id": "gemini", "label": f"Gemini · {config.model if config.provider == 'gemini' and config.model else DEFAULT_MODELS['gemini']}",
+         "available": gemini_ok, "note": gemini_note},
+    ]
+
+
+def _ask_payload(state, question: str) -> dict[str, object]:
+    payload = state_to_dict(state, include_trace=True)
+    payload["evidence"] = [summarise_observation_for_llm(o) for o in state.observations]
+    return payload
+
+
+class _Handler(BaseHTTPRequestHandler):
+    server_version = "PersonalFinanceAgent"
+    app: AppState  # set on the subclass by create_server
+    allowed_hosts: set[str]
+
+    # --- plumbing ------------------------------------------------------------
+
+    def log_message(self, format: str, *args: Any) -> None:  # noqa: A002 - stdlib signature
+        pass  # quiet; execution events go through the observability logger
+
+    def _send_json(self, status: int, payload: object) -> None:
+        body = json.dumps(payload, default=str).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _error(self, status: int, message: str, **extra: object) -> None:
+        self._send_json(status, {"error": message, **extra})
+
+    def _host_ok(self) -> bool:
+        return (self.headers.get("Host") or "").lower() in self.allowed_hosts
+
+    def _origin_ok(self) -> bool:
+        origin = self.headers.get("Origin")
+        if origin is None:
+            return True  # same-origin fetches and non-browser clients
+        return urllib.parse.urlsplit(origin).netloc.lower() in self.allowed_hosts
+
+    def _read_body(self, limit: int) -> bytes | None:
+        length = int(self.headers.get("Content-Length") or 0)
+        if length > limit:
+            self._error(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, f"request body over {limit // (1024 * 1024) or 1} MB")
+            return None
+        return self.rfile.read(length) if length else b""
+
+    def _read_json(self) -> dict[str, Any] | None:
+        body = self._read_body(MAX_JSON_BYTES)
+        if body is None:
+            return None
+        try:
+            data = json.loads(body or b"{}")
+        except json.JSONDecodeError:
+            self._error(HTTPStatus.BAD_REQUEST, "body must be JSON")
+            return None
+        if not isinstance(data, dict):
+            self._error(HTTPStatus.BAD_REQUEST, "body must be a JSON object")
+            return None
+        return data
+
+    # --- routing -------------------------------------------------------------
+
+    def do_GET(self) -> None:  # noqa: N802 - stdlib naming
+        if not self._host_ok():
+            return self._error(HTTPStatus.FORBIDDEN, "unexpected Host header")
+        url = urllib.parse.urlsplit(self.path)
+        if url.path == "/api/health":
+            return self._send_json(HTTPStatus.OK, {"version": __version__,
+                                                   "providers": _providers(self.app.config)})
+        if url.path == "/api/dataset":
+            with self.app.lock:
+                return self._send_json(HTTPStatus.OK, dataset_summary(self.app.report, self.app.source_name))
+        if url.path == "/api/overview":
+            month = urllib.parse.parse_qs(url.query).get("month", [""])[0]
+            with self.app.lock:
+                transactions = self.app.report.transactions
+                months = {t.date.strftime("%Y-%m") for t in transactions}
+                if month not in months:
+                    return self._error(HTTPStatus.NOT_FOUND, f"no transactions in month {month!r}",
+                                       months=sorted(months))
+                return self._send_json(HTTPStatus.OK, month_overview(transactions, month))
+        if url.path.startswith("/api/"):
+            return self._error(HTTPStatus.NOT_FOUND, "unknown endpoint")
+        return self._serve_static(url.path)
+
+    def do_POST(self) -> None:  # noqa: N802
+        if not self._host_ok():
+            return self._error(HTTPStatus.FORBIDDEN, "unexpected Host header")
+        if not self._origin_ok():
+            return self._error(HTTPStatus.FORBIDDEN, "cross-origin request refused")
+        url = urllib.parse.urlsplit(self.path)
+        if url.path == "/api/dataset/sample":
+            report = load_transactions(None)
+            with self.app.lock:
+                self.app.report, self.app.source_name = report, "Sample data"
+                return self._send_json(HTTPStatus.OK, dataset_summary(report, "Sample data"))
+        if url.path == "/api/dataset/upload":
+            return self._upload(url)
+        if url.path == "/api/ask":
+            return self._ask()
+        return self._error(HTTPStatus.NOT_FOUND, "unknown endpoint")
+
+    # --- endpoints -----------------------------------------------------------
+
+    def _upload(self, url: urllib.parse.SplitResult) -> None:
+        name = Path(urllib.parse.unquote(self.headers.get("X-Filename") or "upload.csv")).name
+        suffix = Path(name).suffix.lower()
+        if suffix not in STATEMENT_SUFFIXES | {".csv"}:
+            return self._error(HTTPStatus.UNSUPPORTED_MEDIA_TYPE, "upload a .csv, .pdf or .txt file")
+        body = self._read_body(MAX_UPLOAD_BYTES)
+        if body is None:
+            return None
+        if not body:
+            return self._error(HTTPStatus.BAD_REQUEST, "the file is empty")
+        query = urllib.parse.parse_qs(url.query)
+
+        def option(key: str) -> str | None:
+            return (query.get(key) or [None])[0] or None
+
+        try:
+            year = int(option("year")) if option("year") else None
+        except ValueError:
+            return self._error(HTTPStatus.BAD_REQUEST, "year must be a number")
+        options = StatementOptions(option("currency"), option("date_order"), year, option("account_type"))
+
+        handle, temp_name = tempfile.mkstemp(suffix=suffix, prefix="pfa-upload-")
+        temp = Path(temp_name)
+        try:
+            with os.fdopen(handle, "wb") as stream:
+                stream.write(body)
+            if suffix in STATEMENT_SUFFIXES:
+                result = _import(temp, options)
+                if not result.reconciliation.ok:
+                    report = result.report()
+                    report["source"] = name
+                    return self._error(HTTPStatus.UNPROCESSABLE_ENTITY,
+                                       "The statement does not reconcile, so it was not loaded.",
+                                       statement=report)
+                report = report_from_import(temp, result)
+                report.statement["source"] = name
+            else:
+                report = load_transactions(temp)
+        except CLIError as exc:
+            return self._error(HTTPStatus.UNPROCESSABLE_ENTITY, str(exc).replace(str(temp), name))
+        finally:
+            temp.unlink(missing_ok=True)
+        with self.app.lock:
+            self.app.report, self.app.source_name = report, name
+            return self._send_json(HTTPStatus.OK, dataset_summary(report, name))
+
+    def _ask(self) -> None:
+        data = self._read_json()
+        if data is None:
+            return None
+        question = str(data.get("question") or "").strip()
+        provider = data.get("provider")
+        if not question:
+            return self._error(HTTPStatus.BAD_REQUEST, "question is required")
+        if len(question) > 500:
+            return self._error(HTTPStatus.BAD_REQUEST, "question is too long (500 characters max)")
+        if provider not in {None, "ollama", "gemini"}:
+            return self._error(HTTPStatus.BAD_REQUEST, "unknown provider")
+        try:
+            client = self.app.client_for(provider)
+        except Exception as exc:  # noqa: BLE001 - adapter configuration errors
+            return self._error(HTTPStatus.SERVICE_UNAVAILABLE, f"{provider} is not available: {exc}")
+        with self.app.lock:
+            transactions = self.app.report.transactions
+        state = answer(question, transactions, client, self.app.config)
+        return self._send_json(HTTPStatus.OK, _ask_payload(state, question))
+
+    # --- static files ----------------------------------------------------------
+
+    def _serve_static(self, path: str) -> None:
+        root = STATIC_DIR
+        index = root / "index.html"
+        if not index.is_file():
+            body = (b"<!doctype html><meta charset=utf-8><title>Personal Finance Agent</title>"
+                    b"<body style='font-family:system-ui;padding:3rem;max-width:40rem'>"
+                    b"<h1>The web UI has not been built</h1><p>Run <code>bash scripts/build_web.sh</code> "
+                    b"(needs Node.js), then reload. The JSON API under <code>/api/</code> is running.</p>")
+            self.send_response(HTTPStatus.OK)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        relative = urllib.parse.unquote(path).lstrip("/")
+        target = (root / relative).resolve() if relative else index
+        if not target.is_relative_to(root) or not target.is_file():
+            target = index  # single-page app: unknown paths render the app
+        body = target.read_bytes()
+        content_type = mimetypes.guess_type(target.name)[0] or "application/octet-stream"
+        if content_type.startswith("text/") or content_type in {"application/javascript"}:
+            content_type += "; charset=utf-8"
+        self.send_response(HTTPStatus.OK)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Cache-Control", "no-cache" if target == index else "public, max-age=31536000, immutable")
+        self.end_headers()
+        self.wfile.write(body)
+
+
+def create_server(app: AppState, host: str = "127.0.0.1", port: int = 8765) -> ThreadingHTTPServer:
+    """Build (but don't start) the server; ``port=0`` picks a free port."""
+    handler = type("Handler", (_Handler,), {"app": app, "allowed_hosts": set()})
+    server = ThreadingHTTPServer((host, port), handler)
+    bound_port = server.server_address[1]
+    names = _LOCAL_HOSTS | {host}
+    handler.allowed_hosts = {f"{name}:{bound_port}".lower() for name in names}
+    return server
