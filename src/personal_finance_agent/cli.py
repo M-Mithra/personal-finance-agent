@@ -309,6 +309,11 @@ def _notice(report: DataReport, args: argparse.Namespace) -> None:
     if report.is_sample:
         print(f"Using the bundled sample data ({report.path}). Pass --csv to analyze your own file.",
               file=sys.stderr)
+    from .statements.importer import INSTALMENT_NOTE
+
+    for note in (report.statement or {}).get("notes", []):
+        if note.startswith(INSTALMENT_NOTE):  # changes what "spending" means
+            print(f"note: {note}", file=sys.stderr)
     skipped = len(report.rejected) + len(report.load_warnings)
     if skipped:
         print(f"Skipped {skipped} unusable row(s); run `check --csv {report.path}` for details.",

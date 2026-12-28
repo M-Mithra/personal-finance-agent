@@ -43,6 +43,7 @@ Credit-card statements, detected from wording such as "credit card", "minimum pa
 - Money out is an `expense`, unless the wording indicates a transfer between the user's own accounts ("transfer", "to savings", "credit card payment"), which becomes a `transfer`.
 - Money in is `income`, or a `refund` when the wording says so.
 - On cards, money in is a `transfer` (a card payment) or a `refund`.
+- A card purchase converted to instalments appears as the purchase, an equal credit, and an instalment. The purchase and its credit are marked `transfer`, so spending counts what was billed. This needs the same payee, the same amount, a credit that is not earlier, and a "Principal ... <1/12>SHOP" row for that payee. A note reports it. If the purchase and its credit are on different statements, they are not matched.
 
 Every wording-based classification is listed as a note for the user to check.
 
