@@ -277,7 +277,7 @@ uv run python scripts/build_skill.py
 # -> dist/personal-finance-agent-skill-<version>.zip
 ```
 
-To try it in Claude Code, unzip it into `~/.claude/skills/`. The same download also works as an MCP server: `python3 scripts/pfa.py mcp`. Sources: [skill/SKILL.md](skill/SKILL.md) (agent instructions), [skill/scripts/pfa.py](skill/scripts/pfa.py) (launcher), and [skill/LISTING.md](skill/LISTING.md) (draft marketplace listing).
+To try it in Claude Code, unzip it into `~/.claude/skills/`. The same download also works as an MCP server: `python3 scripts/pfa.py mcp`. Sources: [skill/SKILL.md](skill/SKILL.md) (agent instructions), [skill/scripts/pfa.py](skill/scripts/pfa.py) (launcher), and [skill/LISTING.md](skill/LISTING.md) (draft marketplace listing). Launch drafts are in [docs/launch/](docs/launch/).
 
 ## License
 
