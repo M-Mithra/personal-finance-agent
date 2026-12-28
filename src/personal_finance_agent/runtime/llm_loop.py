@@ -21,8 +21,9 @@ Architectural invariants (see docs/10_llm_integration_design.md):
 
 from __future__ import annotations
 
+import json
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date
 from decimal import Decimal, InvalidOperation
 from enum import Enum
@@ -50,7 +51,7 @@ from ..llm.types import RESPONSE_TYPE_FINAL, RESPONSE_TYPE_TOOL_CALL
 from ..models import Period, Transaction
 from . import checks, response as response_module
 from .checks import verify_for
-from .evidence import derived_figures, verified_results
+from .evidence import derived_figures, matching_merchants, unmatched_names, verified_results
 from .planning import plan_for
 from .state import (
     AgentState,
@@ -91,8 +92,13 @@ _SYSTEM_INSTRUCTION = (
     "analysis tools with structured arguments, or produce the final answer. "
     "Never compute financial figures yourself; the deterministic tools "
     "produce all numbers. Use only returned evidence in your final answer "
-    "and mark interpretations as interpretations."
+    "and mark interpretations as interpretations. Write the final answer as "
+    "plain sentences for the user, never as JSON or a code block. When the "
+    "user asks which categories they spent on, name every one in the evidence."
 )
+
+# Categories shown to the model; more than this is unusual, and the rest are counted.
+_MAX_CATEGORIES = 25
 
 _PERIOD_PATTERN = re.compile(r"^\d{4}-\d{2}$")
 
@@ -297,9 +303,12 @@ _DateLike = tuple[int, int]
 
 
 def summarise_observation_for_llm(
-    observation: Observation,
+    observation: Observation, subject: str | None = None,
 ) -> dict[str, object]:
     """Summarise one observation for inclusion in an LLM request.
+
+    ``subject`` is the merchant the user named, if any: the summary then says
+    what was spent there, or that no merchant in the period matches.
 
     Observations are reduced to structured metadata: the action name, whether
     it succeeded, and a compact summary of the result or error. Raw transaction
@@ -310,7 +319,7 @@ def summarise_observation_for_llm(
         "success": observation.success,
     }
     if observation.success and observation.result is not None:
-        summary["result_summary"] = _summarise_result(observation.result)
+        summary["result_summary"] = _summarise_result(observation.result, subject)
     elif observation.error is not None:
         summary["error"] = observation.error
     else:
@@ -318,7 +327,7 @@ def summarise_observation_for_llm(
     return summary
 
 
-def _summarise_result(result: object) -> dict[str, object]:
+def _summarise_result(result: object, subject: str | None = None) -> dict[str, object]:
     """Build a compact, model-facing summary of an analytical result."""
     from ..models import (
         CategoryAnalysis,
@@ -345,10 +354,11 @@ def _summarise_result(result: object) -> dict[str, object]:
             "currency": result.currency,
             "period_label": result.period.label,
             "category_count": len(result.category_totals),
-            "top_categories": [
+            "categories": [
                 {"category": entry.category, "total": str(entry.total)}
-                for entry in result.category_totals[:5]
+                for entry in result.category_totals[:_MAX_CATEGORIES]
             ],
+            "categories_not_listed": max(0, len(result.category_totals) - _MAX_CATEGORIES),
         }
     if isinstance(result, PeriodComparison):
         return {
@@ -368,7 +378,7 @@ def _summarise_result(result: object) -> dict[str, object]:
             "currency": result.currency,
         }
     if isinstance(result, MerchantAnalysis):
-        return {
+        summary = {
             "type": "merchant_analysis",
             "status": result.status.value,
             "total_spending": str(result.total_spending),
@@ -380,6 +390,18 @@ def _summarise_result(result: object) -> dict[str, object]:
                 for entry in result.merchants[:5]
             ],
         }
+        if subject:
+            summary["merchant_asked_about"] = {
+                "name": subject,
+                "matches": [
+                    {"merchant": entry.merchant, "total": str(entry.total)}
+                    for entry in matching_merchants(result, subject)
+                ],
+                "names_with_no_purchases": unmatched_names(result, subject),
+                "note": f"All {len(result.merchants)} merchants in the period were checked, "
+                        "not only the top ones. A name with no purchases has none at all.",
+            }
+        return summary
     if isinstance(result, NoteworthyAnalysis):
         return {
             "type": "noteworthy_transactions",
@@ -741,6 +763,30 @@ def _repeat_key(arguments: dict[str, object]) -> str:
         else:
             parts.append(f"{key}={value!r}")
     return "|".join(parts)
+
+
+def _plain_answer(content: str) -> str:
+    """The text of a final answer, taken out of a JSON wrapper if there is one.
+
+    Small models sometimes copy the internal action format into their answer.
+    Raises :class:`_InvalidProposalError` when JSON holds no answer to show.
+    """
+    text = content.strip()
+    fenced = re.fullmatch(r"```\w*\s*(.*?)\s*```", text, re.DOTALL)
+    body = fenced.group(1) if fenced else text
+    if not body.startswith("{"):
+        return content
+    try:
+        value: object = json.loads(body, strict=False)
+    except ValueError:
+        raise _InvalidProposalError("final answer is broken JSON, not text") from None
+    for _ in range(3):
+        if isinstance(value, dict):
+            value = next((value[key] for key in ("action", "final_response", "response", "answer", "content")
+                          if key in value), None)
+    if isinstance(value, str) and value.strip():
+        return value.strip()
+    raise _InvalidProposalError("final answer is JSON without a text answer")
 
 
 def _consume_matching_pending_action(state: AgentState, tool_name: str) -> bool:
@@ -1241,6 +1287,10 @@ def _run_llm_lifecycle(
                             f"tool call validation failed at layer "
                             f"'{tool_validation.layer}': {tool_validation.reason}"
                         )
+                elif candidate.response_type == RESPONSE_TYPE_FINAL and candidate.content:
+                    answer = _plain_answer(candidate.content)
+                    if answer != candidate.content:
+                        candidate = replace(candidate, content=answer)
             except (MalformedModelResponseError, InvalidModelResponseError,
                     _InvalidProposalError) as exc:
                 consecutive_invalid += 1
@@ -1365,9 +1415,7 @@ def _run_llm_lifecycle(
                 state.add_error(ErrorCategory.TOOL, f"{tool_name}: {exc}", tool_name)
                 # Still record observation summary for model context.
                 observation_summaries.append(
-                    summarise_observation_for_llm(
-                        state.observations[-1]
-                    )
+                    summarise_observation_for_llm(state.observations[-1], state.subject)
                 )
                 continue
 
@@ -1410,7 +1458,7 @@ def _run_llm_lifecycle(
 
             # Update summaries for next request.
             observation_summaries.append(
-                summarise_observation_for_llm(state.observations[-1])
+                summarise_observation_for_llm(state.observations[-1], state.subject)
             )
             verification_summaries.append(_summarise_verification(state.verification_records[-1]))
 
@@ -1477,7 +1525,7 @@ def _run_llm_lifecycle(
                 )
                 state.add_error(ErrorCategory.TOOL, f"{action.name}: {exc}", action.name)
                 observation_summaries.append(
-                    summarise_observation_for_llm(state.observations[-1])
+                    summarise_observation_for_llm(state.observations[-1], state.subject)
                 )
                 continue
 
@@ -1516,7 +1564,7 @@ def _run_llm_lifecycle(
             )
 
             observation_summaries.append(
-                summarise_observation_for_llm(state.observations[-1])
+                summarise_observation_for_llm(state.observations[-1], state.subject)
             )
             verification_summaries.append(
                 _summarise_verification(state.verification_records[-1])

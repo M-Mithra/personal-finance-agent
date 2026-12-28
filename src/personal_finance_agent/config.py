@@ -23,6 +23,9 @@ Environment variable        Field                       Default
 Secrets are deliberately absent: provider adapters read their own keys (for
 example ``GEMINI_API_KEY``) from the environment, so a config object can be
 logged or stored with an execution record without exposing credentials.
+
+In a checkout of the repository, commands first read ``.env`` in the project
+folder (git-ignored) into the environment; see :func:`load_env_file`.
 """
 
 from __future__ import annotations
@@ -30,9 +33,12 @@ from __future__ import annotations
 import os
 from collections.abc import Mapping
 from dataclasses import asdict, dataclass, fields, replace
+from pathlib import Path
 from typing import Any
 
-__all__ = ["AppConfig", "ConfigError", "load_config"]
+__all__ = ["AppConfig", "ConfigError", "load_config", "load_env_file"]
+
+_REPO = Path(__file__).resolve().parents[2]
 
 _LOG_LEVELS = {"DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"}
 _TRUE = {"1", "true", "yes", "on"}
@@ -118,6 +124,38 @@ def _parse(name: str, raw: str) -> Any:
             return False
         raise ConfigError(f"{_ENV[name]} must be true or false; got {raw!r}")
     return raw or None
+
+
+def load_env_file(path: Path | None = None) -> None:
+    """Copy ``NAME=value`` lines from the project's ``.env`` into the environment.
+
+    A filled-in value replaces one already set, so the project file wins over a
+    global shell setting; an empty value is ignored. Only the repository's own
+    file is read, never one in the current folder, which may not be trusted.
+    Errors name the line number, never its text, because it may hold a key.
+    """
+    if path is None:
+        if not (_REPO / "pyproject.toml").is_file():
+            return  # installed package or skill, not a checkout
+        path = _REPO / ".env"
+    try:
+        lines = path.read_text(encoding="utf-8-sig").splitlines()
+    except FileNotFoundError:
+        return
+    except (OSError, UnicodeDecodeError):
+        raise ConfigError(".env could not be read as a text file") from None
+    for number, line in enumerate(lines, start=1):
+        line = line.strip().removeprefix("export ").strip()
+        if not line or line.startswith("#"):
+            continue
+        name, equals, value = line.partition("=")
+        name, value = name.strip(), value.strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+            value = value[1:-1]
+        if not equals or not name.isidentifier() or "\0" in value:
+            raise ConfigError(f".env line {number} must look like NAME=value")
+        if value:
+            os.environ[name] = value
 
 
 def load_config(env: Mapping[str, str] | None = None, **overrides: Any) -> AppConfig:

@@ -73,6 +73,8 @@ uv run personal-finance-agent ask "How much did I spend in August?" --log-file r
 
 Events cover each lifecycle stage plus an `execution_completed` summary (status, tools, verification results, error categories, duration). Your question is logged as `[request]` unless `PFA_LOG_REQUEST_TEXT=true`; answers, transactions, and API keys are never logged.
 
+To keep keys and settings with the project, put them in a `.env` file in the project folder, one `NAME=value` per line (for example `GEMINI_API_KEY=...`). Git ignores it, and a value there wins over the same setting in your shell.
+
 Settings can also come from environment variables (flags win): `PFA_CSV`, `PFA_PROVIDER`, `PFA_MODEL`, `PFA_OLLAMA_URL`, `PFA_TIMEOUT`, `PFA_MAX_MODEL_STEPS`, `PFA_MAX_TOOL_CALLS`, `PFA_LOG_LEVEL`, `PFA_LOG_FORMAT` (`text`/`json`), `PFA_LOG_FILE`, `PFA_LOG_REQUEST_TEXT`. See [config.py](src/personal_finance_agent/config.py).
 
 ### CSV format
@@ -206,7 +208,7 @@ Run the full test suite (offline, deterministic, no model needed):
 uv run python -m unittest discover -s tests
 ```
 
-Current test suite: **651 tests: 649 pass, 2 skipped** (the live-provider tests, off by default). LLM-loop and CLI tests use the scripted `FakeLLMClient`.
+Current test suite: **661 tests: 659 pass, 2 skipped** (the live-provider tests, off by default). LLM-loop and CLI tests use the scripted `FakeLLMClient`.
 
 Live provider tests call real models and only run when you opt in:
 

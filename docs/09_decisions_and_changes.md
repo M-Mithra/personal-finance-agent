@@ -621,6 +621,7 @@ TBD items are not decisions. They remain open until a later requirement, impleme
 | 2026-12-29 | Savings statements (skill 0.2.5): "0" in an empty column, currency from the account table, opening balance lines with text printed over them, star-separated NEFT narrations, and card-safety warnings no longer mistaken for a card statement. | A second real statement was refused. | DEC-032 |
 | 2026-12-29 | Own-account transfers (skill 0.2.6): question about unusually large payments, saved answers, `payees` command. | A transfer between the user's own accounts was counted as spending. | DEC-042 |
 | 2026-12-29 | Web page questions and whole years (skill 0.2.7): the page asks whether large payments went to the user's own account (`POST /api/payees`, with undo); one question per payee; "in 2026" means that year's months in the data. | Web testing: the page counted an own-account transfer without asking, asked twice about one payee, and did not understand a year. | DEC-042 |
+| 2026-12-29 | Experimental LLM loop: the model sees every category (up to 25) and whether a named merchant has purchases; answers wrapped in JSON are unwrapped, then checked as before. Keys can be kept in a git-ignored `.env`. | On made-up data, `gemini-3.5-flash-lite` showed raw JSON, was vague about an absent merchant and listed 5 of 10 categories. After the change, one rerun of those three questions was correct. | DEC-023 |
 
 ## 8. Future Decision Areas
 

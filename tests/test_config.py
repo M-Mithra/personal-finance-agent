@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+import os
+import tempfile
 import unittest
+from pathlib import Path
+from unittest.mock import patch
 
-from personal_finance_agent.config import AppConfig, ConfigError, load_config
+from personal_finance_agent.config import AppConfig, ConfigError, load_config, load_env_file
 
 
 class TestLoadConfig(unittest.TestCase):
@@ -70,6 +74,32 @@ class TestLoadConfig(unittest.TestCase):
         loop = load_config({"PFA_MAX_MODEL_STEPS": "2", "PFA_MAX_TOOL_CALLS": "1"}).llm_loop_config()
         self.assertEqual((loop.max_model_steps, loop.max_tool_calls), (2, 1))
         self.assertEqual(loop.retry_invalid, 1)  # untouched budgets keep DEC-023 defaults
+
+
+class TestEnvFile(unittest.TestCase):
+    def load(self, text: str, before: dict[str, str]) -> dict[str, str]:
+        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, before, clear=True):
+            path = Path(folder) / ".env"
+            path.write_text(text, encoding="utf-8")
+            load_env_file(path)
+            return dict(os.environ)
+
+    def test_reads_values_comments_and_quotes(self) -> None:
+        text = "# keys\n\nA=one\nexport B = \"two=2\"\nC='three'\n"
+        self.assertEqual(self.load(text, {}), {"A": "one", "B": "two=2", "C": "three"})
+
+    def test_filled_value_wins_and_empty_one_is_ignored(self) -> None:
+        self.assertEqual(self.load("A=new\nB=\nC=\"\"\n", {"A": "old", "B": "kept", "C": "kept"}),
+                         {"A": "new", "B": "kept", "C": "kept"})
+
+    def test_missing_file_is_fine(self) -> None:
+        load_env_file(Path(tempfile.gettempdir()) / "no-such-folder" / ".env")
+
+    def test_bad_line_is_named_without_showing_it(self) -> None:
+        with self.assertRaises(ConfigError) as ctx:
+            self.load("A=1\npasted-secret-key\n", {})
+        self.assertIn("line 2", str(ctx.exception))
+        self.assertNotIn("pasted-secret-key", str(ctx.exception))
 
 
 if __name__ == "__main__":
