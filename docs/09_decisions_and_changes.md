@@ -464,6 +464,18 @@ Each decision record should contain:
 - **Consequences:** Form eligibility follows the AY 2026-27 rules in the pack and needs review when forms change. Penalties without fixed formulas (US Form 2210 amounts, s.270A) are described, not computed. Planner suggestions are limited to provisions the engines model.
 - **Related Documentation:** `docs/14_tax_assistant.md` sections 8-11, `tests/test_tax_compliance.py`
 
+### DEC-037 - Scope Extension: Tax Preparation Assistant (partially supersedes DEC-008 / SR-003)
+
+- **Date:** 2026-12-28
+- **Area:** Safety / Scope, Tax
+- **Status:** DECIDED
+- **Decision:** Tax computation, return preparation, compliance checks and tax planning within legal provisions are now in scope, delivered by a separate deterministic tax advisor (`tax/advisor.py`, `tax/report.py`, `tax/cli.py`) that follows the agent lifecycle and returns an `AgentState`. `cli.answer` routes tax questions to it (also tax-flavoured questions when a profile is loaded, unless plainly about spending); the spending agent (`runtime.agent.run`) keeps its boundary and still declines tax requests, so EVAL cases on that boundary remain valid. Every answer is grounded in a verified computation, states the rule pack and law, is `incomplete` rather than confident when salary data is missing, and carries a disclaimer that it is an estimate for professional review. Still out of scope: filing returns, paying tax, moving money, investment/credit/loan advice.
+- **Context / Problem:** The user asked for the agent to solve a chartered accountant's problems so people can use it when filing income-tax returns in any country. DEC-008 and requirement SR-003 excluded tax advice and filing for the initial scope and said this could only change through a later scope decision; this is that decision.
+- **Alternatives Considered:** Keep tax out of scope (rejected: the user's explicit direction); let the LLM loop answer tax questions (rejected: unverifiable); route every question mentioning money to tax (rejected: spending questions must stay with the spending agent); allow e-filing on the user's behalf (rejected: an irreversible external action with legal effect).
+- **Rationale:** The project's verification machinery is what makes tax help responsible: exact, independently rechecked figures with sources and stated assumptions, plus a hard line at filing and payments.
+- **Consequences:** DEC-008 is partially superseded (tax computation and preparation now allowed; filing still excluded). SR-003 is amended accordingly. AR-016 still holds for the spending agent: it does not silently extend into tax; the separate advisor answers only questions that are about tax.
+- **Related Documentation:** `docs/14_tax_assistant.md` sections 12-15, `docs/02_requirements.md` (SR-003), `tests/test_tax_advisor.py`
+
 ## 5. Decisions by Engineering Area
 
 | Area | Current Status |
@@ -501,7 +513,9 @@ TBD items are not decisions. They remain open until a later requirement, impleme
 
 ## 6. Superseded Decisions
 
-No superseded decisions yet.
+| Decision | Superseded by | What changed |
+|---|---|---|
+| DEC-008 Scope Boundary (in part) | DEC-037 | Tax computation, return preparation, compliance checks and planning are in scope through the tax advisor; filing, payments, money movement, investment/credit/loan advice remain excluded |
 
 ## 7. Change Log
 
@@ -532,6 +546,7 @@ No superseded decisions yet.
 | 2026-12-28 | Tax engine: versioned JSON rule packs (IN 2025-26/2026-27, US 2025/2026, UK 2025-26/2026-27, AU 2025-26/2026-27, generic template), taxpayer profile with field-level evidence, India/US/UK/generic engines, regime comparison with old-regime break-even, and independent verification; 39 hand-computed tests. | Let the agent do a chartered accountant's computation for any country, with every figure traceable and rechecked. | DEC-034 |
 | 2026-12-28 | Tax reading of bank data (rules-based tagging, profile derivation with evidence, document requests, undeclared-income flags) and AIS/26AS/W-2/1099/P60 reconciliation with automatic TDS credits; synthetic Indian taxpayer sample (FY 2025-26 bank CSV, profile, AIS) plus US/UK profiles. | Catch what a client forgets and what the tax department will match, before filing. | DEC-035 |
 | 2026-12-28 | Tax compliance: ITR/1040/SA form selection with ruled-out reasons and mandatory-filing tests, dated deadlines, advance-tax plans with s.234B/234C interest (US safe harbor, UK payments on account), severity-ranked compliance flags, and a planner whose savings are exact recomputations with deadlines. | Cover the rest of a CA's pre-filing work: form, dates, interest, risks, and legal savings. | DEC-036 |
+| 2026-12-28 | Tax advisor and CLI: full CA review (`build_tax_report`) with a markdown workpaper, tax intents answered through the agent lifecycle (`answer_tax`, execution mode `tax`), routing in `ask`/`chat`, `personal-finance-agent tax` with sections, `packs` and `init`; scope extended by DEC-037; skill instructions updated; `scripts/demo_tax.sh`. Deterministic eval unchanged (9 pass / 0 fail / 19 review). | Let people use the agent while filing returns, with the same verification guarantees as spending answers. | DEC-037 |
 
 ## 8. Future Decision Areas
 

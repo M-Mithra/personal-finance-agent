@@ -239,3 +239,80 @@ so rebates, surcharge thresholds, tapers and regime flips are all captured.
 Each suggestion has a **deadline**. After it passes (e.g. 31 March for Indian investments, 15 April
 for US IRA/HSA contributions), the suggestion moves to **missed**, so the user sees what it would have
 saved and acts on it in the current year.
+
+## 12. The full review and the workpaper
+
+`tax.report.build_tax_report(profile, transactions, reported, today)` runs everything above in order:
+choose the pack (the profile's tax year, else the latest year that has ended, i.e. the one being filed),
+read the bank data, match the third-party statement, compute and verify every position, then forms,
+deadlines, advance tax, flags, planning and a document checklist. If the original due date has
+passed and the belated deadline hasn't, it adds what filing now costs (s.234F late fee, s.234A interest).
+
+`TaxReport.to_markdown()` is the workpaper a professional reviews: rule pack and provenance at the top,
+the headline and any deadline due within 30 days, then filing positions, the computation sheet with a
+section and source for every line, the verification checks, bank-derived figures, the AIS / 26AS match,
+points to resolve, the return form, dates, advance tax, planning, documents, assumptions, sources and
+the disclaimer. `to_dict()` is the same as JSON.
+
+## 13. Asking the agent
+
+Tax questions go to `tax.advisor.answer_tax`, which follows the agent lifecycle (understand, plan,
+execute, verify, respond) and returns an `AgentState`, so the CLI, web UI and logs treat it like any
+answer (execution mode `tax`).
+
+| Intent | Example | Answer from |
+|---|---|---|
+| `tax_liability` | "How much tax do I owe?" | headline, rates, urgent deadline, first critical flag |
+| `tax_regime` | "Old or new regime?" | comparison and break-even |
+| `tax_form` | "Which ITR should I file?" | forms, ruled-out reasons, caveats |
+| `tax_advance` | "Do I owe 234C interest?" | installment table |
+| `tax_deadlines` | "Last date to file?" | upcoming deadlines |
+| `tax_reconcile` | "Does my AIS match?" | reconciliation rows |
+| `tax_compliance` | "Any red flags?" | flags by severity |
+| `tax_saving` | "How can I save tax?" | planner, missed savings |
+| `tax_documents` | "What documents do I need?" | checklist and document requests |
+| `tax_deductions` | "What deductions am I claiming?" | deduction lines with sources |
+
+Routing: a question with a tax term (tax, ITR, regime, 80C, TDS, AIS, 1099, HMRC, ...) goes to the
+advisor; with `--profile` given, tax-flavoured questions without one ("last date to file?", "any red
+flags?") do too, unless they are plainly about spending. The spending agent's own boundary is
+unchanged: called directly, it still declines tax questions (DEC-037).
+
+Statuses: `verified` when the computation passed every check; `incomplete` when no profile was given,
+or the bank shows salary credits but the profile has no gross salary (the answer then gives partial
+figures and asks for Form 16 / W-2 / P60 data rather than claiming a refund); `failed_verification` if
+any check fails; `ambiguous` if the jurisdiction can't be told from the data.
+
+## 14. Command line
+
+```bash
+personal-finance-agent tax [SECTION] --profile P.json [--csv BANK] [--reported AIS.csv]
+                           [--jurisdiction IN] [--tax-year 2025-26] [--regime auto|new|old]
+                           [--today YYYY-MM-DD] [--json] [-o workpaper.md]
+```
+
+| Section | Shows |
+|---|---|
+| `report` (default) | the whole workpaper |
+| `compare`, `compute` | filing positions; the computation sheet and its verification |
+| `bank`, `reconcile` | figures taken from the bank; the AIS / 26AS / 1099 match |
+| `flags`, `forms`, `deadlines`, `advance`, `plan`, `documents` | the matching workpaper section |
+| `classify` | every transaction with tax meaning (`--csv` required) |
+| `packs` | available rule packs and their verification dates |
+| `init` | a starter profile for `--jurisdiction IN/US/UK` |
+
+`ask` and `chat` accept `--profile`, `--reported` and `--today` too. Exit codes: 0 verified, 1 input
+problem, 3 a computation failed verification.
+
+## 15. Limits
+
+- **Estimates for preparation, not advice.** The tool computes, checks and explains; a qualified
+  professional should review before filing. It never files a return, pays tax or submits anything.
+- Individuals only (no HUFs, firms, companies, trusts).
+- Not modelled, and stated in each pack's notes: US state tax, AMT, EITC, education credits, the
+  2026 35% itemized-benefit limit; UK Scottish rates, marriage allowance, HICBC; India agricultural-income
+  partial integration, DTAA relief, s.115BBE, set-off/carry-forward across years, indexation comparison
+  for pre-July-2024 property (flagged), and exact 80G qualifying limits.
+- Bank tagging is rule-based; unusual descriptions stay untagged rather than guessed. State
+  amounts in the profile to override.
+- Pack figures must be refreshed each budget; uncertain items are marked "verify".

@@ -85,7 +85,7 @@ class Line:
 
     ``kind`` groups rows for display: ``income``, ``exempt``, ``deduction``,
     ``subtotal``, ``tax``, ``relief``, ``levy``, ``credit``, ``payment``,
-    ``total``. Reliefs, deductions, credits and payments are stored as
+    ``total``, ``memo`` (shown for information, not part of the arithmetic). Reliefs, deductions, credits and payments are stored as
     positive amounts and subtracted by the reader, as on a paper computation.
     """
 

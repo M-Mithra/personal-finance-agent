@@ -5,10 +5,14 @@ Usage::
     personal-finance-agent ask "How much did I spend in August?" --csv my.csv
     personal-finance-agent chat --csv my.csv
     personal-finance-agent check --csv my.csv
+    personal-finance-agent tax --profile me.json --csv bank.csv
+    personal-finance-agent ask "Old or new regime?" --profile me.json --csv bank.csv
 
 Without ``--provider`` the deterministic agent answers (no model, no network).
 With ``--provider ollama|gemini`` the experimental LLM loop (DEC-023) answers;
 every figure is still computed and verified by deterministic tools.
+Tax questions go to the tax advisor (``tax/advisor.py``), which computes from a
+taxpayer profile and versioned rule packs and verifies independently.
 
 Exit codes: 0 answered (or asked a clarifying question), 1 the input data or
 configuration could not be used, 3 the agent could not produce a verified
@@ -210,8 +214,19 @@ def _create_client(args: argparse.Namespace):
 
 
 def answer(question: str, transactions: Sequence[Transaction], client=None,
-           config: AppConfig | None = None) -> AgentState:
-    """Answer one question with the deterministic agent or the LLM loop."""
+           config: AppConfig | None = None, tax=None) -> AgentState:
+    """Answer one question with the tax advisor, the deterministic agent or the LLM loop.
+
+    Tax questions always go to the deterministic tax advisor (``tax`` carries
+    the profile, third-party statement and date); the spending agent itself
+    still declines tax requests (DEC-037).
+    """
+    from .tax.advisor import answer_tax, is_tax_question
+
+    if is_tax_question(question, getattr(tax, "profile", None) is not None):
+        return answer_tax(question, transactions,
+                          profile=getattr(tax, "profile", None), reported=getattr(tax, "reported", None),
+                          today=getattr(tax, "today", None))
     if client is None:
         from .runtime.agent import run
 
@@ -296,11 +311,21 @@ def _notice(report: DataReport, args: argparse.Namespace) -> None:
               "merchants) are sent to Google's Gemini API.", file=sys.stderr)
 
 
+def _tax_context(args: argparse.Namespace):
+    from .tax.cli import TaxCLIError, tax_context_from_args
+
+    try:
+        return tax_context_from_args(args)
+    except TaxCLIError as exc:
+        raise CLIError(str(exc)) from exc
+
+
 def _cmd_ask(args: argparse.Namespace) -> int:
     report = load_transactions(args.csv, StatementOptions.from_args(args))
     client = _create_client(args)
+    tax = _tax_context(args)
     _notice(report, args)
-    state = answer(args.question, report.transactions, client, args.config)
+    state = answer(args.question, report.transactions, client, args.config, tax)
     if args.json:
         payload = state_to_dict(state, include_trace=args.trace)
         payload["data"] = report.to_dict()
@@ -313,6 +338,7 @@ def _cmd_ask(args: argparse.Namespace) -> int:
 def _cmd_chat(args: argparse.Namespace) -> int:
     report = load_transactions(args.csv, StatementOptions.from_args(args))
     client = _create_client(args)
+    tax = _tax_context(args)
     _notice(report, args)
     first, last = report.date_range or ("?", "?")
     print(f"Loaded {len(report.transactions)} transactions ({first} to {last}). "
@@ -328,7 +354,7 @@ def _cmd_chat(args: argparse.Namespace) -> int:
         if not question:
             continue
         print()
-        state = answer(question, report.transactions, client, args.config)
+        state = answer(question, report.transactions, client, args.config, tax)
         print(format_state(state, show_trace=args.trace))
 
 
@@ -456,8 +482,18 @@ def _cmd_serve(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def _cmd_tax(args: argparse.Namespace) -> int:
+    from .tax.cli import TaxCLIError, run_tax
+
+    try:
+        return run_tax(args, load_transactions, StatementOptions.from_args(args))
+    except TaxCLIError as exc:
+        raise CLIError(str(exc)) from exc
+
+
 def _build_parser() -> argparse.ArgumentParser:
     from .llm.factory import DEFAULT_MODELS, PROVIDERS
+    from .tax.cli import add_tax_context_args, register as register_tax
 
     parser = argparse.ArgumentParser(
         prog="personal-finance-agent",
@@ -500,11 +536,13 @@ def _build_parser() -> argparse.ArgumentParser:
     ask.add_argument("question")
     add_data_args(ask)
     add_agent_args(ask)
+    add_tax_context_args(ask)
     ask.set_defaults(handler=_cmd_ask)
 
     chat = sub.add_parser("chat", help="ask questions interactively")
     add_data_args(chat)
     add_agent_args(chat)
+    add_tax_context_args(chat)
     chat.set_defaults(handler=_cmd_chat)
 
     check = sub.add_parser("check", help="validate a CSV and show which months it covers")
@@ -529,7 +567,10 @@ def _build_parser() -> argparse.ArgumentParser:
     serve.add_argument("--open", action="store_true", help="open the UI in your browser")
     add_data_args(serve)
     add_agent_args(serve)
+    add_tax_context_args(serve)
     serve.set_defaults(handler=_cmd_serve)
+
+    register_tax(sub, add_statement_args, _cmd_tax)
     return parser
 
 
