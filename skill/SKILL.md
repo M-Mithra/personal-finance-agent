@@ -1,6 +1,6 @@
 ---
 name: personal-finance-agent
-description: Answer questions about a person's own spending from a transactions CSV, bank export, or PDF bank/credit-card statement, with every figure computed and verified by deterministic code, never estimated. PDF statements are only used after they reconcile exactly against their own printed balances. Use when the user asks how much they spent, spending by category or merchant, their largest expenses, how one month compares with another, or why their spending changed, and they have (or can export) their transactions as a file. Runs locally; no data leaves the machine. Not for investment, tax, credit, or loan advice.
+description: Answer questions about a person's own spending from a transactions CSV, bank export, or PDF bank/credit-card statement, with every figure computed and verified by deterministic code, never estimated. PDF statements are only used after they reconcile exactly against their own printed balances. Use when the user asks how much they spent, spending by category or merchant, their largest expenses, how one month compares with another, or why their spending changed, and they have (or can export) their transactions as a file. Also prepares income-tax returns like a chartered accountant (India ITR old vs new regime, US Form 1040, UK Self Assessment, or any country via a rule pack): computes and independently verifies the tax, picks the return form, lists deadlines, advance-tax interest, AIS/26AS/1099 mismatches, compliance flags and legal savings. Runs locally; no data leaves the machine. Not for investment, credit, or loan advice, and it never files returns or moves money.
 ---
 
 # Personal Finance Agent
@@ -25,6 +25,7 @@ Commands:
 | `check --csv FILE` | Validate a file before answering: usable and rejected rows, date range, currencies, and spending per month |
 | `ask "QUESTION" --csv FILE --json` | Answer one question. Always pass `--json` so you can read the status and verification |
 | `chat --csv FILE` | Interactive session (only if the user wants to type questions themselves) |
+| `tax [SECTION] --profile P.json [--csv FILE] [--reported AIS.csv] --json` | Tax review: computation under every regime with verification, form, deadlines, advance tax, flags, planning. SECTION: `report` (default), `compute`, `compare`, `forms`, `deadlines`, `advance`, `flags`, `reconcile`, `plan`, `documents`, `classify`, `packs`, `init` |
 
 Exit codes: `0` answered or asked for clarification, `1` the file or setup can't be used (the message says why), `3` no verified answer could be produced.
 
@@ -46,7 +47,15 @@ Exit codes: `0` answered or asked for clarification, `1` the file or setup can't
   - `unsupported`: out of scope. Say what it can do instead.
   - `failed_verification`, `incomplete` or `error`: tell the user no verified answer was available, and why (the `errors` field).
 - If the response contains "Note: no spending is recorded for …", repeat that caveat. It usually means the data doesn't cover that month.
-- Don't give investment, tax, credit, or legal advice, even if asked to "interpret" the numbers.
+- Don't give investment, credit, or legal advice, even if asked to "interpret" the numbers. Tax figures come only from the `tax` command or a tax answer from `ask` (see below).
+
+## Tax returns
+
+1. **Get the facts a bank statement can't show.** Run `tax init --jurisdiction IN|US|UK -o profile.json` and fill it with the user from Form 16 / W-2 / P60: gross salary, tax withheld, age, regime (India), filing status (US). Never derive gross salary from bank credits (they are net pay).
+2. **Run** `tax --profile profile.json --csv BANK --reported AIS.csv --json` (the AIS / 26AS / 1099 CSV is optional: `category,amount,tax_deducted,source`). Add `-o workpaper.md` for a reviewable workpaper.
+3. **Report only figures from the output**, with the rule pack id and its `verified_on` date. Lead with: total tax and balance, the recommended regime and saving, any deadline `due_soon`, and every `critical` / `high` flag and `under_declared` reconciliation row.
+4. If `verification.trust` is not `verified`, or `ask` returns `incomplete` (salary missing), say the figure is not reliable and why.
+5. Always pass on the disclaimer: it is an estimate for preparation; a qualified professional should review it before filing. Never file, pay or submit anything for the user.
 
 ## PDF statements
 

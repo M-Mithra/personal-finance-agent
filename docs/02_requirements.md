@@ -306,7 +306,7 @@ The exact input formats, data-source strategy, and choice between real and synth
 |---|---|---|---|
 | SR-001 | Position as an analysis system | The system MUST be positioned as a personal financial transaction analysis and insight system, not as a professional financial advisor. | Must |
 | SR-002 | Exclude investment advice | The system MUST NOT provide investment advice or portfolio-management recommendations as part of the initial scope. | Must |
-| SR-003 | Exclude tax advice and filing | The system MUST NOT provide tax advisory or tax-filing functionality as part of the initial scope. | Must |
+| SR-003 | Exclude tax filing (amended by DEC-037) | The system MUST NOT file returns, pay tax or submit anything to a tax authority. Tax computation, preparation, compliance checks and planning are provided only by the tax advisor, grounded in verified computations from versioned rule packs and presented as estimates for professional review. | Must |
 | SR-004 | Exclude loan and credit decisions | The system MUST NOT make or recommend loan or credit decisions. | Must |
 | SR-005 | Exclude payment execution | The system MUST NOT execute payments or initiate financial transactions. | Must |
 | SR-006 | Exclude movement of money | The system MUST NOT move money between accounts or otherwise control user funds. | Must |

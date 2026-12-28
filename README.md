@@ -11,6 +11,13 @@ The Personal Finance Agent analyzes transaction/spending data to answer question
 - What categories or merchants contributed most to spending?
 - Why did spending increase or decrease?
 
+And, as a **tax assistant** that works like a chartered accountant (India, US, UK, or any country via a rule pack):
+
+- How much tax do I owe, and is the old or new regime cheaper?
+- Which ITR form do I file, and by when? Am I paying advance-tax interest?
+- Does my return match my AIS / 26AS (or 1099s)? What will draw a notice?
+- How can I legally pay less?
+
 It distinguishes between **observed facts** (computed from transaction data), **evidence-supported interpretations**, and **unsupported assumptions**.
 
 ## Quick Start
@@ -91,6 +98,19 @@ FAIL  running balance printed 6010.31, rows give 6051.51 (off by 41.20): a trans
 
 Requires the `pdf` extra (`uv sync --extra pdf`; included in the dev group and bundled in the skill). Details, supported formats and limitations: [docs/12_statement_import.md](docs/12_statement_import.md). Try it with `bash scripts/demo_statement_import.sh`.
 
+### Tax assistant
+
+`tax` does a CA's pre-filing review from a taxpayer profile (the Form 16 / W-2 / P60 facts a bank statement can't show), your bank data, and optionally the AIS / 26AS / 1099 figures:
+
+```bash
+uv run personal-finance-agent tax init --jurisdiction IN -o me.json       # starter profile to fill in
+uv run personal-finance-agent tax --profile examples/tax/india_profile.json \
+    --csv data/sample/tax_india_transactions.csv --reported examples/tax/india_ais.csv
+uv run personal-finance-agent ask "Old or new regime?" --profile me.json --csv bank.csv
+```
+
+It computes the tax under every filing position (India old vs new regime, US standard vs itemized), verifies each computation independently, and reports the return form, deadlines, advance-tax interest (s.234B/234C), mismatches with the AIS, compliance flags (cash deposits, LRS TCS, crypto, rent TDS) and savings, each saving an exact recomputation. Every rate comes from a dated, sourced JSON rule pack: India FY 2025-26 and tax year 2026-27 (Income-tax Act, 2025), US 2025/2026 (incl. OBBBA), UK 2025-26/2026-27, Australia, and a template for any other country. `-o workpaper.md` writes a reviewable workpaper. Estimates for preparation, not tax advice; it never files or pays anything. Details: [docs/14_tax_assistant.md](docs/14_tax_assistant.md). Try it with `bash scripts/demo_tax.sh`.
+
 ## Architecture
 
 The project is built in slices, from deterministic foundation to experimental LLM integration:
@@ -150,6 +170,7 @@ The project is built in slices, from deterministic foundation to experimental LL
 | Observability, error categories, config (Milestone 7) | Implemented and tested |
 | PDF statement import with reconciliation | Implemented and tested on synthetic statements; not yet tried on real bank PDFs |
 | Local web UI (`serve`) | Implemented; API tested, UI checked by screenshots at desktop and phone sizes |
+| Tax assistant (IN / US / UK / generic rule packs) | Implemented; engines tested against hand-computed examples, every computation independently re-verified; not a substitute for professional review |
 | LLM-driven execution loop (DEC-023) | Implemented and tested |
 | DEC-023 decision status | **PROPOSED / provisional-experimental** |
 | Qwen3:1.7B via Ollama | Provisional MVP candidate |
@@ -209,11 +230,12 @@ Detailed documentation is in the `docs/` directory:
 - `docs/06_implementation.md` — Implementation slices, module mapping, development workflow
 - `docs/07_testing_and_evaluation.md` — Testing strategy, evaluation phases, LLM-loop test evidence
 - `docs/08_deployment_and_operations.md` — Deployment and operations approach
-- `docs/09_decisions_and_changes.md` — Engineering decision log (DEC-001 through DEC-033)
+- `docs/09_decisions_and_changes.md` — Engineering decision log (DEC-001 through DEC-037)
 - `docs/10_llm_integration_design.md` — LLM integration architecture and boundary design
 - `docs/11_local_llm_integration.md` — Local LLM experiments, Qwen3 results, live verification
 - `docs/12_statement_import.md` — PDF statement import and self-reconciliation
 - `docs/13_web_ui.md` — local web UI: architecture, API, security
+- `docs/14_tax_assistant.md` — tax assistant: rule packs, engines, verification, bank reading, AIS matching, forms, deadlines, planning
 - `scripts/README.md` — every script and what it does
 
 ## Project Philosophy

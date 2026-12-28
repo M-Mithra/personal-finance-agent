@@ -118,8 +118,8 @@ def compute_uk(profile: TaxProfile, pack: RulePack, regime: str = "standard") ->
                              f"allowance reduced to {allowance}. Pension contributions can restore it.")
     comp.add("personal_allowance", "Personal allowance", allowance, "deduction", "ITA 2007 s.35")
     if extension:
-        comp.add("band_extension", "Basic-rate band extended by grossed-up pension and Gift Aid", extension,
-                 "relief", "ITA 2007 s.192, s.414", profile.source("deductions.pension_relief_at_source"),
+        comp.add("band_extension", "Memo: basic-rate band extended by grossed-up pension and Gift Aid", extension,
+                 "memo", "ITA 2007 s.192, s.414", profile.source("deductions.pension_relief_at_source"),
                  "Higher-rate relief arrives through the wider basic band, not a deduction.")
         comp.deductions_claimed["pension_relief_at_source"] = pension_gross
         comp.deductions_claimed["gift_aid"] = gift_aid_gross

@@ -46,6 +46,17 @@ class Intent(StrEnum):
     MERCHANT_ANALYSIS = "merchant_analysis"
     NOTEWORTHY_TRANSACTIONS = "noteworthy_transactions"
     SPENDING_CHANGE_EXPLANATION = "spending_change_explanation"
+    # Tax assistant (answered by personal_finance_agent.tax.advisor).
+    TAX_LIABILITY = "tax_liability"
+    TAX_REGIME = "tax_regime"
+    TAX_FORM = "tax_form"
+    TAX_ADVANCE = "tax_advance"
+    TAX_DEADLINES = "tax_deadlines"
+    TAX_COMPLIANCE = "tax_compliance"
+    TAX_RECONCILE = "tax_reconcile"
+    TAX_SAVING = "tax_saving"
+    TAX_DEDUCTIONS = "tax_deductions"
+    TAX_DOCUMENTS = "tax_documents"
     UNSUPPORTED = "unsupported"
     AMBIGUOUS = "ambiguous"
 
