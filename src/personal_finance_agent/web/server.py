@@ -19,6 +19,18 @@ API (JSON):
                                      optional ?currency=&date_order=&year=&account_type=
     GET  /api/overview?month=YYYY-MM verified month overview
     POST /api/ask                    {"question": "...", "provider": null|"ollama"|"gemini"}
+                                     (tax questions use the last tax inputs)
+
+Tax (see ``tax_api.py``):
+
+    GET  /api/tax/packs              rule packs and their provenance
+    GET  /api/tax/starter?jurisdiction=IN|US|UK   a blank profile to fill in
+    GET  /api/tax/inputs             the tax inputs in use (or null)
+    POST /api/tax/sample             load the synthetic India example (bank data,
+                                     profile, AIS) and return its inputs
+    POST /api/tax/report             {"profile": {...}, "reported_csv": "...", "today": null}
+                                     -> {"report", "markdown", "inputs"}; the inputs
+                                     are kept so the Ask panel can answer tax questions
 """
 
 from __future__ import annotations
@@ -51,12 +63,23 @@ from ..cli import (
 from ..config import AppConfig
 from ..runtime.llm_loop import summarise_observation_for_llm
 from .overview import dataset_summary, month_overview
+from .tax_api import (
+    SAMPLE_TRANSACTIONS,
+    TaxInputError,
+    TaxInputs,
+    inputs_from_json,
+    packs_payload,
+    report_payload,
+    sample_inputs,
+    starter_profile,
+)
 
 __all__ = ["AppState", "create_server", "STATIC_DIR"]
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 MAX_UPLOAD_BYTES = 20 * 1024 * 1024
 MAX_JSON_BYTES = 64 * 1024
+MAX_TAX_JSON_BYTES = 1024 * 1024
 _LOCAL_HOSTS = {"127.0.0.1", "localhost", "[::1]", "::1"}
 
 
@@ -69,6 +92,13 @@ class AppState:
     source_name: str
     lock: threading.Lock = field(default_factory=threading.Lock)
     clients: dict[str, Any] = field(default_factory=dict)
+    tax_inputs: TaxInputs | None = None
+    tax: Any = None  # TaxContext validated from tax_inputs; passed to the advisor
+
+    def set_tax_inputs(self, inputs: TaxInputs | None) -> None:
+        """Validate and adopt tax inputs (raises TaxInputError)."""
+        self.tax = inputs.context() if inputs is not None else None
+        self.tax_inputs = inputs
 
     def client_for(self, provider: str | None):
         if provider is None:
@@ -157,8 +187,8 @@ class _Handler(BaseHTTPRequestHandler):
             return None
         return self.rfile.read(length) if length else b""
 
-    def _read_json(self) -> dict[str, Any] | None:
-        body = self._read_body(MAX_JSON_BYTES)
+    def _read_json(self, limit: int = MAX_JSON_BYTES) -> dict[str, Any] | None:
+        body = self._read_body(limit)
         if body is None:
             return None
         try:
@@ -192,6 +222,18 @@ class _Handler(BaseHTTPRequestHandler):
                     return self._error(HTTPStatus.NOT_FOUND, f"no transactions in month {month!r}",
                                        months=sorted(months))
                 return self._send_json(HTTPStatus.OK, month_overview(transactions, month))
+        if url.path == "/api/tax/packs":
+            return self._send_json(HTTPStatus.OK, packs_payload())
+        if url.path == "/api/tax/starter":
+            jurisdiction = urllib.parse.parse_qs(url.query).get("jurisdiction", [""])[0]
+            try:
+                return self._send_json(HTTPStatus.OK, starter_profile(jurisdiction))
+            except TaxInputError as exc:
+                return self._error(HTTPStatus.BAD_REQUEST, str(exc))
+        if url.path == "/api/tax/inputs":
+            with self.app.lock:
+                inputs = self.app.tax_inputs
+            return self._send_json(HTTPStatus.OK, inputs.to_dict() if inputs else None)
         if url.path.startswith("/api/"):
             return self._error(HTTPStatus.NOT_FOUND, "unknown endpoint")
         return self._serve_static(url.path)
@@ -211,6 +253,10 @@ class _Handler(BaseHTTPRequestHandler):
             return self._upload(url)
         if url.path == "/api/ask":
             return self._ask()
+        if url.path == "/api/tax/sample":
+            return self._tax_sample()
+        if url.path == "/api/tax/report":
+            return self._tax_report()
         return self._error(HTTPStatus.NOT_FOUND, "unknown endpoint")
 
     # --- endpoints -----------------------------------------------------------
@@ -279,8 +325,36 @@ class _Handler(BaseHTTPRequestHandler):
             return self._error(HTTPStatus.SERVICE_UNAVAILABLE, f"{provider} is not available: {exc}")
         with self.app.lock:
             transactions = self.app.report.transactions
-        state = answer(question, transactions, client, self.app.config)
+            tax = self.app.tax
+        state = answer(question, transactions, client, self.app.config, tax)
         return self._send_json(HTTPStatus.OK, _ask_payload(state, question))
+
+    def _tax_sample(self) -> None:
+        try:
+            inputs = sample_inputs()
+            report = load_transactions(SAMPLE_TRANSACTIONS)
+        except (TaxInputError, CLIError) as exc:
+            return self._error(HTTPStatus.NOT_FOUND, str(exc))
+        with self.app.lock:
+            self.app.report, self.app.source_name = report, "Tax sample (India, FY 2025-26)"
+            self.app.set_tax_inputs(inputs)
+            return self._send_json(HTTPStatus.OK, {
+                "dataset": dataset_summary(report, self.app.source_name), "inputs": inputs.to_dict()})
+
+    def _tax_report(self) -> None:
+        data = self._read_json(MAX_TAX_JSON_BYTES)
+        if data is None:
+            return None
+        with self.app.lock:
+            transactions = self.app.report.transactions
+        try:
+            inputs = inputs_from_json(data)
+            context, payload = report_payload(inputs, transactions)
+        except TaxInputError as exc:
+            return self._error(HTTPStatus.UNPROCESSABLE_ENTITY, str(exc))
+        with self.app.lock:
+            self.app.tax_inputs, self.app.tax = inputs, context
+        return self._send_json(HTTPStatus.OK, payload)
 
     # --- static files ----------------------------------------------------------
 

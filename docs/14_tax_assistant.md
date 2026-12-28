@@ -304,7 +304,18 @@ personal-finance-agent tax [SECTION] --profile P.json [--csv BANK] [--reported A
 `ask` and `chat` accept `--profile`, `--reported` and `--today` too. Exit codes: 0 verified, 1 input
 problem, 3 a computation failed verification.
 
-## 15. Limits
+## 15. Web UI
+
+`personal-finance-agent serve` has a **Tax** tab (`?view=tax`); see docs/13_web_ui.md, sections 3 and 4.
+It sends the same profile JSON and statement CSV to `/api/tax/report`, which runs `build_tax_report`
+over the loaded dataset, and shows the review in workpaper order, with downloads of the markdown workpaper
+and the JSON. `serve --profile P.json --reported AIS.csv --today D` opens the tab filled in. The Ask panel
+uses the computed inputs for tax questions. "Try the India example" loads the synthetic bank statement,
+profile and AIS together.
+
+![Tax tab: India example with the return form question answered](images/ui-tax.png)
+
+## 16. Limits
 
 - **Estimates for preparation, not advice.** The tool computes, checks and explains; a qualified
   professional should review before filing. It never files a return, pays tax or submits anything.

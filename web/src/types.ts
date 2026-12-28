@@ -111,3 +111,150 @@ export interface Answer {
   trajectory: { stage: string; description: string }[];
   evidence: Evidence[];
 }
+
+// ---- tax (src/personal_finance_agent/web/tax_api.py; shapes from tax/report.py) ----
+
+export interface TaxSource { title: string; url: string }
+
+export interface TaxPack {
+  id: string;
+  engine: string;
+  jurisdiction: string;
+  country: string;
+  tax_year: string;
+  label: string;
+  currency: string;
+  period: [string, string];
+  law: string;
+  verified_on: string;
+  status: string;
+  sources: TaxSource[];
+  notes: string[];
+  regimes: string[];
+  filing_statuses: string[];
+}
+
+export type TaxProfile = Record<string, unknown>;
+
+export interface TaxInputs {
+  profile: TaxProfile;
+  reported_csv: string;
+  today: string | null;
+}
+
+export interface TaxLine {
+  key: string;
+  label: string;
+  amount: string;
+  kind: "income" | "exempt" | "deduction" | "subtotal" | "tax" | "relief" | "levy" | "credit" | "payment" | "total" | "memo" | string;
+  section?: string;
+  note?: string;
+  evidence?: { source: string; transaction_ids?: string[]; note?: string };
+}
+
+export interface TaxComputation {
+  pack_id: string;
+  currency: string;
+  regime: string;
+  regime_label: string;
+  lines: TaxLine[];
+  gross_income: string;
+  total_deductions: string;
+  taxable_income: string;
+  total_tax: string;
+  taxes_paid: string;
+  balance_due: string;
+  marginal_rate: string;
+  effective_rate: string;
+  slab_breakdown: { lower: string; upper: string | null; rate: string; taxable: string; tax: string }[];
+  warnings: string[];
+  assumptions: string[];
+}
+
+export interface TaxDeadline {
+  key: string;
+  label: string;
+  date: string;
+  kind: string;
+  days_left: number;
+  status: "passed" | "due_soon" | "upcoming" | string;
+  note: string;
+}
+
+export interface TaxFlag {
+  severity: "critical" | "high" | "medium" | "info" | string;
+  title: string;
+  detail: string;
+  action: string;
+  rule: string;
+  amount: string | null;
+  transaction_ids: string[];
+}
+
+export interface TaxSuggestion {
+  key: string;
+  title: string;
+  action: string;
+  amount: string;
+  saving: string;
+  return_pct: string | null;
+  position: string;
+  conditions: string;
+  deadline: string | null;
+}
+
+export interface TaxReconRow {
+  item: string;
+  reported: string;
+  declared: string;
+  difference: string;
+  status: string;
+  action: string;
+  sources: string[];
+}
+
+export interface TaxReport {
+  pack: TaxPack;
+  today: string;
+  headline: string;
+  computation: TaxComputation;
+  verification: { trust: Trust; checks: { name: string; ok: boolean; detail: string }[] };
+  comparison: {
+    recommended: string;
+    saving: string;
+    breakeven_extra_deductions: string | null;
+    positions: Record<string, { regime_label: string; total_tax: string; taxable_income: string; balance_due: string; trust: Trust }>;
+    notes: string[];
+  };
+  bank: {
+    applied: { field: string; amount: string; transaction_ids: string[]; note: string }[];
+    candidates: { kind: string; title: string; amount: string; transaction_ids: string[]; action: string }[];
+    notes: string[];
+    transactions_in_period: number;
+    transactions_out_of_period: number;
+    transactions_other_currency: number;
+  } | null;
+  reported: { statement: string; rows: TaxReconRow[]; credits_applied: string; issues: number; notes: string[] } | null;
+  forms: {
+    form: string; title: string; reasons: string[]; ruled_out: Record<string, string>; schedules: string[];
+    must_file: boolean; must_file_reasons: string[]; caveats: string[];
+  };
+  advance_tax: {
+    applicable: boolean; basis: string; total_interest: string; interest_234b: string; interest_234c: string;
+    installments: { label: string; due: string; cumulative_pct: string; required: string; paid_by_due: string; shortfall: string; interest: string; status: string }[];
+    next_due: { label: string; due: string; required: string } | null;
+    notes: string[];
+  };
+  flags: TaxFlag[];
+  deadlines: TaxDeadline[];
+  plan: { baseline_tax: string; suggestions: TaxSuggestion[]; ideas: string[]; missed: TaxSuggestion[]; total_saving_if_all: string };
+  documents: string[];
+  notes: string[];
+  disclaimer: string;
+}
+
+export interface TaxResult {
+  report: TaxReport;
+  markdown: string;
+  inputs: TaxInputs;
+}

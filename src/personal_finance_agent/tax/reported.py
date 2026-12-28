@@ -27,7 +27,7 @@ from .model import ZERO, Evidence
 from .profile import Payment, TaxProfile
 
 __all__ = ["ReportedItem", "ReportedError", "ReconciliationRow", "ReportedReconciliation",
-           "load_reported", "reconcile_reported", "STATEMENT_NAMES"]
+           "load_reported", "parse_reported", "reconcile_reported", "STATEMENT_NAMES"]
 
 CATEGORIES = ("salary", "interest_savings", "interest_other", "interest", "dividends", "rent", "business",
               "securities_sale", "property_sale", "advance_tax", "self_assessment_tax", "cash_deposits",
@@ -104,9 +104,15 @@ def load_reported(path: str | Path) -> list[ReportedItem]:
         text = path.read_text(encoding="utf-8-sig")
     except OSError as exc:
         raise ReportedError(f"could not read {path}: {exc}") from exc
+    return parse_reported(text, path.name)
+
+
+def parse_reported(text: str, name: str = "reported.csv") -> list[ReportedItem]:
+    """Parse third-party statement CSV text (the format ``load_reported`` reads)."""
+    text = text.lstrip("\ufeff")
     reader = csv.DictReader(text.splitlines())
     if not reader.fieldnames or not {"category", "amount"} <= {f.strip().lower() for f in reader.fieldnames}:
-        raise ReportedError(f"{path.name}: needs at least the columns category,amount")
+        raise ReportedError(f"{name}: needs at least the columns category,amount")
     items = []
     for number, row in enumerate(reader, start=2):
         row = {(k or "").strip().lower(): (v or "").strip() for k, v in row.items()}
@@ -114,18 +120,18 @@ def load_reported(path: str | Path) -> list[ReportedItem]:
             continue
         category = row.get("category", "").lower()
         if category not in CATEGORIES:
-            raise ReportedError(f"{path.name} row {number}: unknown category {category!r} "
+            raise ReportedError(f"{name} row {number}: unknown category {category!r} "
                                 f"(use {', '.join(CATEGORIES)})")
         day = None
         if row.get("date"):
             try:
                 day = _dt.date.fromisoformat(row["date"])
             except ValueError as exc:
-                raise ReportedError(f"{path.name} row {number}: date must be YYYY-MM-DD") from exc
+                raise ReportedError(f"{name} row {number}: date must be YYYY-MM-DD") from exc
         items.append(ReportedItem(
             category=category,
-            amount=_amount(row.get("amount", ""), f"{path.name} row {number} amount"),
-            tax_deducted=_amount(row.get("tax_deducted", ""), f"{path.name} row {number} tax_deducted"),
+            amount=_amount(row.get("amount", ""), f"{name} row {number} amount"),
+            tax_deducted=_amount(row.get("tax_deducted", ""), f"{name} row {number} tax_deducted"),
             source=row.get("source", ""), reference=row.get("reference", ""), date=day, row=number,
         ))
     return items

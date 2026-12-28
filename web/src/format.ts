@@ -78,3 +78,29 @@ export function niceTicks(max: number, count = 4): number[] {
   if (ticks[ticks.length - 1] < max) ticks.push(ticks[ticks.length - 1] + step);
   return ticks;
 }
+
+/** Tax figures: whole amounts stay whole (tax is rounded by law), INR uses lakh grouping. */
+export function taxMoney(value: string | null | undefined, currency?: string | null, opts: { abs?: boolean } = {}): string {
+  if (value == null || value === "") return "—";
+  const negative = value.startsWith("-") && !/^-0*(\.0*)?$/.test(value);
+  const [whole, fraction] = value.replace("-", "").split(".");
+  const cents = fraction && /[1-9]/.test(fraction) ? `.${fraction.padEnd(2, "0").slice(0, 2)}` : "";
+  const digits = whole.replace(/^0+(?=\d)/, "");
+  const grouped = currency === "INR"
+    ? digits.replace(/(\d)(?=(\d\d)*\d{3}$)/g, "$1,")
+    : digits.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  const symbol = currency === "INR" ? "₹" : currency === "AUD" ? "A$" : currencySymbol(currency);
+  return `${negative && !opts.abs ? "−" : ""}${symbol}${grouped}${cents}`;
+}
+
+export function percent(value: string | null | undefined): string {
+  if (value == null) return "—";
+  const number = Number(value);
+  return `${Number.isInteger(number) ? number : number.toFixed(2).replace(/0$/, "")}%`;
+}
+
+export function daysLabel(days: number): string {
+  if (days === 0) return "today";
+  if (days < 0) return `${-days} day${days === -1 ? "" : "s"} ago`;
+  return `in ${days} day${days === 1 ? "" : "s"}`;
+}

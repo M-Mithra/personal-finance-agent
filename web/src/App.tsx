@@ -3,8 +3,22 @@ import { ApiError, api } from "./api";
 import { AskPanel } from "./components/AskPanel";
 import { DataPanel } from "./components/DataPanel";
 import { Overview } from "./components/Overview";
-import { Icon } from "./components/ui";
-import type { Dataset, Health, Overview as OverviewData } from "./types";
+import { TaxBoard, TaxEmpty } from "./components/TaxBoard";
+import { TaxInputsPanel } from "./components/TaxInputs";
+import { Icon, Segmented } from "./components/ui";
+import type { Dataset, Health, Overview as OverviewData, TaxInputs, TaxPack, TaxResult } from "./types";
+
+type View = "spending" | "tax";
+
+const CURRENCY_JURISDICTION: Record<string, string> = { INR: "IN", USD: "US", GBP: "UK", AUD: "AU" };
+
+function latestYear(packs: TaxPack[], jurisdiction: string): string | undefined {
+  // The return being filed now is for the latest year that has ended.
+  const today = new Date().toISOString().slice(0, 10);
+  const ended = packs.filter((p) => p.jurisdiction === jurisdiction && p.period[1] < today);
+  const pool = ended.length ? ended : packs.filter((p) => p.jurisdiction === jurisdiction);
+  return pool.sort((a, b) => a.period[1].localeCompare(b.period[1])).pop()?.tax_year;
+}
 
 type Theme = "system" | "light" | "dark";
 
@@ -45,6 +59,13 @@ export function App() {
   const [overview, setOverview] = useState<OverviewData | null>(null);
   const [loading, setLoading] = useState(false);
   const [fatal, setFatal] = useState<string | null>(null);
+  const [view, setView] = useState<View>(params.get("view") === "tax" ? "tax" : "spending");
+  const [packs, setPacks] = useState<TaxPack[]>([]);
+  const [taxInputs, setTaxInputs] = useState<TaxInputs | null>(null);
+  const [taxResult, setTaxResult] = useState<TaxResult | null>(null);
+  const [taxBusy, setTaxBusy] = useState(false);
+  const [taxError, setTaxError] = useState<string | null>(null);
+  const [taxDirty, setTaxDirty] = useState(false);
 
   const adopt = useCallback((next: Dataset) => {
     setDataset(next);
@@ -55,6 +76,80 @@ export function App() {
     api.health().then(setHealth).catch(() => setHealth({ version: "?", providers: [] }));
     api.dataset().then(adopt).catch((e: ApiError) => setFatal(e.message));
   }, [adopt]);
+
+  const computeTax = useCallback(async (inputs: TaxInputs) => {
+    setTaxBusy(true);
+    setTaxError(null);
+    try {
+      setTaxResult(await api.taxReport(inputs));
+    } catch (e) {
+      setTaxError((e as ApiError).message);
+    } finally {
+      setTaxBusy(false);
+    }
+  }, []);
+
+  const starter = useCallback(async (jurisdiction: string, available: TaxPack[]) => {
+    let profile: Record<string, unknown>;
+    try {
+      profile = await api.taxStarter(jurisdiction);
+    } catch {
+      profile = { jurisdiction, salary: { gross: 0, tax_withheld: 0 } }; // countries without a starter
+    }
+    const year = latestYear(available, jurisdiction);
+    if (year) profile.tax_year = year;
+    return profile;
+  }, []);
+
+  // Tax tab: load packs and any inputs the server was started with (serve --profile).
+  useEffect(() => {
+    if (view !== "tax" || packs.length || !dataset) return;
+    void (async () => {
+      try {
+        const [available, saved] = await Promise.all([api.taxPacks(), api.taxInputs()]);
+        setPacks(available);
+        if (saved) {
+          setTaxInputs(saved);
+          void computeTax(saved);
+        } else {
+          const jurisdiction = CURRENCY_JURISDICTION[dataset.currency ?? ""] ?? "IN";
+          setTaxInputs({ profile: await starter(jurisdiction, available), reported_csv: "", today: null });
+        }
+      } catch (e) {
+        setTaxError((e as ApiError).message);
+      }
+    })();
+  }, [view, packs.length, dataset, computeTax, starter]);
+
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    if (view === "tax") url.searchParams.set("view", "tax");
+    else url.searchParams.delete("view");
+    window.history.replaceState(null, "", url);
+  }, [view]);
+
+  async function loadTaxSample() {
+    setTaxBusy(true);
+    setTaxError(null);
+    try {
+      const { dataset: sample, inputs } = await api.taxSample();
+      adopt(sample);
+      setTaxInputs(inputs);
+      setTaxDirty(false);
+      await computeTax(inputs);
+    } catch (e) {
+      setTaxError((e as ApiError).message);
+      setTaxBusy(false);
+    }
+  }
+
+  async function newProfile(jurisdiction: string) {
+    if (taxDirty && !window.confirm(`Replace your profile with a blank ${jurisdiction} profile?`)) return;
+    setTaxInputs({ profile: await starter(jurisdiction, packs), reported_csv: "", today: taxInputs?.today ?? null });
+    setTaxResult(null);
+    setTaxError(null);
+    setTaxDirty(false);
+  }
 
   useEffect(() => {
     if (!month || !dataset) return;
@@ -77,6 +172,8 @@ export function App() {
             <div className="brand-tag">Answers you can verify · runs on your computer</div>
           </div>
         </div>
+        <Segmented label="View" value={view} onChange={setView}
+          options={[{ value: "spending", label: "Spending" }, { value: "tax", label: "Tax" }]} />
         <div className="topbar-spacer" />
         {health && <span className="faint" style={{ fontSize: 12 }}>v{health.version}</span>}
         <ThemeToggle />
@@ -88,8 +185,21 @@ export function App() {
         </main>
       ) : (
         <main className="layout">
-          <DataPanel dataset={dataset} onLoaded={adopt} />
-          {dataset && month ? (
+          {view === "tax" ? (
+            taxInputs ? (
+              <TaxInputsPanel packs={packs} dataset={dataset} inputs={taxInputs} busy={taxBusy} error={taxError}
+                onChange={(next) => { setTaxInputs(next); setTaxDirty(true); }}
+                onStarter={(j) => void newProfile(j)} onSample={() => void loadTaxSample()}
+                onCompute={() => void computeTax(taxInputs)} />
+            ) : (
+              <aside className="rail">{taxError
+                ? <div className="alert alert-bad" role="alert"><p>{taxError}</p></div>
+                : <div className="skeleton" style={{ height: 420 }} />}</aside>
+            )
+          ) : <DataPanel dataset={dataset} onLoaded={adopt} />}
+          {view === "tax" ? (
+            taxResult ? <TaxBoard result={taxResult} /> : <TaxEmpty onSample={() => void loadTaxSample()} busy={taxBusy} />
+          ) : dataset && month ? (
             <Overview dataset={dataset} month={month} data={overview?.month === month ? overview : null}
               loading={loading} onMonth={setMonth} />
           ) : (
@@ -100,7 +210,8 @@ export function App() {
             </section>
           )}
           <div className="ask-column">
-            <AskPanel dataset={dataset} providers={health?.providers ?? []} initialQuestion={params.get("q")} />
+            <AskPanel dataset={dataset} providers={health?.providers ?? []} initialQuestion={params.get("q")}
+              mode={view} taxReady={Boolean(taxResult)} jurisdiction={taxResult?.report.pack.jurisdiction ?? null} />
           </div>
         </main>
       )}
