@@ -16,7 +16,7 @@ import unittest
 
 from . import LIVE_TESTS_ENABLED, LIVE_TESTS_SKIP_REASON
 
-MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.7-flash")
+MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite")
 
 
 @unittest.skipUnless(LIVE_TESTS_ENABLED, LIVE_TESTS_SKIP_REASON)

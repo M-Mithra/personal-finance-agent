@@ -687,8 +687,8 @@ These items are **not** implemented in this phase. The deterministic runtime rem
 The second provider experiment is implemented in
 `src/personal_finance_agent/llm/gemini.py` as `GeminiLLMClient`, using the
 official `google-genai` SDK and the `client.models.generate_content` API. The
-experimental default model is `gemini-3.7-flash`, and the provider-neutral
-identifier is `gemini:gemini-3.7-flash`. The adapter is injected directly into
+experimental default model is `gemini-3.5-flash-lite`, and the provider-neutral
+identifier is `gemini:gemini-3.5-flash-lite`. The adapter is injected directly into
 the existing `run_llm_loop()` and `EvaluationRunner`; no `Agent` or runtime
 architecture changes are required.
 
