@@ -10,7 +10,8 @@ Produces ``dist/skill/personal-finance-agent/`` and
       lib/personal_finance_agent/ the package, copied from src/
       lib/pypdf/                  bundled for PDF statement import (BSD-3-Clause)
       THIRD_PARTY_NOTICES.md      licenses of bundled third-party code
-      data/sample/                transactions.csv and sample statement PDFs
+      data/sample/                synthetic transactions and statement PDFs
+      examples/tax/               synthetic taxpayer profiles and an AIS file
 
 Usage::
 
@@ -50,8 +51,10 @@ def build(out_dir: Path) -> Path:
     shutil.copytree(REPO / "src" / "personal_finance_agent",
                     staging / "lib" / "personal_finance_agent", ignore=_IGNORE)
     (staging / "data" / "sample").mkdir(parents=True)
-    for name in ("transactions.csv", "statement.pdf", "card_statement.pdf", "statement_broken.pdf"):
+    for name in ("transactions.csv", "tax_india_transactions.csv",
+                 "statement.pdf", "card_statement.pdf", "statement_broken.pdf"):
         shutil.copy2(REPO / "data" / "sample" / name, staging / "data" / "sample" / name)
+    shutil.copytree(REPO / "examples" / "tax", staging / "examples" / "tax", ignore=_IGNORE)
     _bundle_pypdf(staging)
 
     zip_path = out_dir / f"{SKILL_NAME}-skill-{project_version()}.zip"

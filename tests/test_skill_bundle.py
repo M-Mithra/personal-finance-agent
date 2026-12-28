@@ -82,6 +82,44 @@ class TestSkillBundle(unittest.TestCase):
         self.assertEqual(broken.returncode, 3)
         self.assertIn("41.20 is probably missing", broken.stdout)
 
+    def test_money_checkup(self) -> None:
+        result = self._run("checkup", "--json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        payload = json.loads(result.stdout)
+        self.assertEqual((payload["trust"], payload["months"][0]["net"]), ("verified", "1740.33"))
+
+    def test_tax_example(self) -> None:
+        result = self._run("tax", "--profile", str(self.skill / "examples/tax/india_profile.json"),
+                           "--csv", str(self.skill / "data/sample/tax_india_transactions.csv"),
+                           "--reported", str(self.skill / "examples/tax/india_ais.csv"),
+                           "--today", "2026-12-28", "--json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        report = json.loads(result.stdout)
+        self.assertEqual(report["verification"]["trust"], "verified")
+        self.assertEqual(float(report["computation"]["total_tax"]), 124710.0)
+
+    def test_mcp_server_runs_its_examples(self) -> None:
+        calls = [("load_data", {"sample": "tax_india"}), ("tax_report", {}), ("money_checkup", {})]
+        messages = [{"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}}]
+        messages += [{"jsonrpc": "2.0", "id": number, "method": "tools/call",
+                      "params": {"name": name, "arguments": arguments}}
+                     for number, (name, arguments) in enumerate(calls, 1)]
+        result = subprocess.run(
+            [sys.executable, "-I", str(self.skill / "scripts" / "pfa.py"), "mcp"],
+            input="".join(json.dumps(m) + "\n" for m in messages),
+            capture_output=True, text=True, timeout=60, cwd=self.out)
+        replies = [json.loads(line)["result"] for line in result.stdout.splitlines()]
+        self.assertEqual(len(replies), 4)
+        self.assertFalse([r for r in replies[1:] if r.get("isError")])
+
+    def test_instructions_cover_every_command_and_only_real_files(self) -> None:
+        text = (self.skill / "SKILL.md").read_text()
+        usage = self._run("--help").stdout
+        for command in re.search(r"\{(.*?)\}", usage).group(1).split(","):
+            self.assertRegex(text, rf"\| `{command}\b", f"{command} is not explained in SKILL.md")
+        for path in re.findall(r"\b(?:data/sample|examples/tax)/[\w.]+\w", text):
+            self.assertTrue((self.skill / path).is_file(), path)
+
     def test_third_party_notice_bundled(self) -> None:
         notice = (self.skill / "THIRD_PARTY_NOTICES.md").read_text()
         self.assertIn("pypdf", notice)

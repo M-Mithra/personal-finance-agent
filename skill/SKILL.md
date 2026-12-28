@@ -1,6 +1,6 @@
 ---
 name: personal-finance-agent
-description: Answer questions about a person's own spending from a transactions CSV, bank export, or PDF bank/credit-card statement, with every figure computed and verified by deterministic code, never estimated. PDF statements are only used after they reconcile exactly against their own printed balances. Use when the user asks how much they spent, spending by category or merchant, their largest expenses, how one month compares with another, or why their spending changed, and they have (or can export) their transactions as a file. Also prepares income-tax returns like a chartered accountant (India ITR old vs new regime, US Form 1040, UK Self Assessment, or any country via a rule pack): computes and independently verifies the tax, picks the return form, lists deadlines, advance-tax interest, AIS/26AS/1099 mismatches, compliance flags and legal savings. Runs locally; no data leaves the machine. Not for investment, credit, or loan advice, and it never files returns or moves money.
+description: Answer questions about a person's own spending from a transactions CSV, bank export, or PDF bank/credit-card statement, with every figure computed and verified by code, never estimated. PDF statements are used only if they reconcile with their own printed balances. Use when the user asks how much they spent or saved, spending by category or merchant, largest expenses, how months compare, why spending changed, which subscriptions or regular bills they have, price rises, or possible double charges, and they have (or can export) their transactions as a file. Also prepares income-tax estimates (India ITR old vs new regime, US Form 1040, UK Self Assessment, other countries via a rule pack): verified tax, return form, deadlines, advance-tax interest, AIS/26AS/1099 mismatches, red flags and legal savings. The code runs locally and uploads nothing; its answers are read by the agent using it. Not for investment, credit, or loan advice; it never files returns or moves money.
 ---
 
 # Personal Finance Agent
@@ -24,8 +24,11 @@ Commands:
 | `import STATEMENT.pdf [-o FILE.csv]` | Convert a PDF (or text) statement to transactions and prove them against the statement's opening, running, and closing balances |
 | `check --csv FILE` | Validate a file before answering: usable and rejected rows, date range, currencies, and spending per month |
 | `ask "QUESTION" --csv FILE --json` | Answer one question. Always pass `--json` so you can read the status and verification |
+| `checkup --csv FILE --json` | Review the whole file: savings rate per month, regular bills and their yearly cost, price rises, possible double charges |
 | `chat --csv FILE` | Interactive session (only if the user wants to type questions themselves) |
 | `tax [SECTION] --profile P.json [--csv FILE] [--reported AIS.csv] --json` | Tax review: computation under every regime with verification, form, deadlines, advance tax, flags, planning. SECTION: `report` (default), `compute`, `compare`, `forms`, `deadlines`, `advance`, `flags`, `reconcile`, `plan`, `documents`, `classify`, `packs`, `init` |
+| `serve --csv FILE --open` | Open a private web page on the user's computer with charts and questions. It keeps running until stopped, so start it only if the user wants to look for themselves |
+| `mcp [--csv FILE] [--root DIR]` | Run as an MCP server for apps that connect that way (see "Using it over MCP") |
 
 Exit codes: `0` answered or asked for clarification, `1` the file or setup can't be used (the message says why), `3` no verified answer could be produced.
 
@@ -100,13 +103,39 @@ When converting:
 - Comparisons: "Compare August and September."
 - Changes: "Why did my September spending go up?" It compares with the previous month and lists the categories and merchants that moved most.
 
+- Months together: "How much did I spend in August and September combined?"
+- One shop or category compared: "Did I spend more on groceries in September than in August?"
 - Money check-up: run `checkup --csv FILE --json`, or ask "How much did I save in August?", "What subscriptions do I have?" or "Was I charged twice?" Present findings as things to check: never call a charge fraudulent or tell the user to cancel something.
 
 Month names without a year use the year of the most recent transaction in the file.
 
+## Try it without the user's data
+
+The skill includes synthetic examples, so you can show what it does first:
+
+```bash
+python3 scripts/pfa.py checkup
+python3 scripts/pfa.py import data/sample/statement_broken.pdf    # refused: 41.20 is missing
+python3 scripts/pfa.py tax --profile examples/tax/india_profile.json --csv data/sample/tax_india_transactions.csv --reported examples/tax/india_ais.csv --today 2026-12-28
+```
+
+Say that they are made-up data, and never mix them with the user's own figures.
+
+## Using it over MCP
+
+Apps that take MCP servers (Claude Desktop, Cursor, LangChain through `langchain-mcp-adapters`) can use the same tools without this file. Add this to the app's MCP settings, with real paths:
+
+```json
+{"mcpServers": {"personal-finance-agent": {
+  "command": "python3",
+  "args": ["/PATH/TO/personal-finance-agent/scripts/pfa.py", "mcp", "--root", "/PATH/TO/STATEMENTS"]}}}
+```
+
+`python3` must be version 3.12 or later. The server reads files only from the folder it starts in and the `--root` folders. Change the user's app settings only if they ask you to.
+
 ## Privacy
 
-Everything runs locally on the user's machine. Do not upload the file or its contents anywhere. The tool has an optional `--provider gemini` mode that sends transaction summaries to Google. Use it only if the user explicitly asks, and tell them what gets sent first.
+The tool runs locally and uploads nothing. But its output is read by you: if your model runs in the cloud, the figures and merchant names in the answers go there. Tell the user this before using their real data, and don't print or read the raw file when the tool can answer. Do not upload the file or its contents anywhere. The tool has an optional `--provider gemini` mode that sends transaction summaries to Google. Use it only if the user explicitly asks, and tell them what gets sent first.
 
 ## License
 
