@@ -97,8 +97,8 @@ def _paginate(pages: list[str]) -> list[Line]:
 
 # Indian bank narrations: "UPI-NAME-vpa@bank-REF", "UPI/REF/NAME/...",
 # "NEFT CR-IFSC-NAME-...", "ACH D-NAME-REF", "BIL/BPAY/NAME/REF", "POS 4166XXXXXX1234 NAME".
-_RAIL = re.compile(r"(upi|neft|imps|rtgs|ach|nach|ecs|bil)\b(\s+(cr|dr|c|d))?\s*[-/]", re.IGNORECASE)
-_RAIL_CODE = re.compile(r"(cr|dr|c|d|p2a|p2m|p2p|bpay|onl|inft|upi|mob|[a-z]{4}0[a-z0-9]{6}|[x*\d\s]*\d[x*\d\s]*)",
+_RAIL = re.compile(r"(upi|neft|imps|rtgs|ach|nach|ecs|bil)\b(\s+(cr|dr|c|d))?\s*(?P<sep>[-/*])", re.IGNORECASE)
+_RAIL_CODE = re.compile(r"(cr|dr|c|d|p2a|p2m|p2p|bpay|onl|inft|upi|mob|[a-z]{4}0[a-z0-9]{6}|[a-z]{3,6}\d{8,}|[x*\d\s]*\d[x*\d\s]*)",
                         re.IGNORECASE)
 _POS_CARD = re.compile(r"pos\s+\d{4,6}[x*]+\d{4}\s+(?P<name>\S.*)", re.IGNORECASE)
 
@@ -112,7 +112,8 @@ def _rail_payee(description: str) -> str | None:
     match = _RAIL.match(text)
     if not match:
         return None
-    for part in re.split(r"[-/]", text[match.end():]):
+    separators = r"\*" if match.group("sep") == "*" else r"[-/]"
+    for part in re.split(separators, text[match.end():]):
         part = re.sub(r"\s+\d{6,}\b.*", "", part.strip())  # a reference-number column
         if part and "@" not in part and not _RAIL_CODE.fullmatch(part):
             return re.sub(r"\s+IN$", "", part)  # country code on card statements

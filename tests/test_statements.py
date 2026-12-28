@@ -390,6 +390,50 @@ class TestBankStyleLayouts(unittest.TestCase):
             with self.subTest(text):
                 self.assertEqual(merchant_from_description(text), name)
 
+    SAVINGS = [
+        "NEVER share your ATM, DEBIT/CREDIT CARD number, PIN and OTP with anyone.",
+        "Deposit type           Currency    Balance",
+        "SAVINGS ACCOUNT        INR         41000.50",
+        "    Date      Transaction Reference                     Ref.No./Chq.No.   Credit      Debit      Balance",
+        "Your Opening Balance on 01-11-26:printed   9000.00   over other words",
+        "  22-11-26    UPI/DR/600000000001/CORNER  /BANK/corner1/Pay   -             0         243.17     8756.83",
+        "  23-11-26    NEFT*ABCD0000001*ABCDN5000000001*ACME WIDGETS   -          35000.50       0       43757.33",
+        "              PVT LTD",
+        "  25-11-26    UPI/DR/600000000002/BOOK SHOP/BANK/9000000001/Paid  -         0        2756.83    41000.50",
+        "Your Closing Balance on 30-11-26:   41000.50",
+    ]
+
+    def test_savings_statement_with_zero_cells(self) -> None:
+        result = import_lines(lines_of([self.SAVINGS]))
+        r = result.reconciliation
+        self.assertEqual(r.status, ReconciliationStatus.RECONCILED, failures(result) + r.issues)
+        self.assertEqual((r.account_type, r.currency, str(r.total_out), str(r.total_in)),
+                         ("bank", "INR", "3000.00", "35000.50"))
+        self.assertEqual([x["merchant"] for x in result.rows], ["CORNER", "ACME WIDGETS PVT LTD", "BOOK SHOP"])
+
+    def test_savings_statement_changes_are_refused(self) -> None:
+        for old, new in (("9000.00 ", "9000.01 "), ("243.17  ", "253.17  "), ("35000.50", "35000.60"),
+                         ("30-11-26:   41000.50", "30-11-26:   41000.60")):
+            page = [line.replace(old, new) for line in self.SAVINGS]
+            self.assertNotEqual(page, self.SAVINGS)
+            with self.subTest(old):
+                self.assertEqual(import_lines(lines_of([page])).reconciliation.status, ReconciliationStatus.FAILED)
+        for index in (5, 6, 8):
+            with self.subTest(missing=index):
+                page = self.SAVINGS[:index] + self.SAVINGS[index + 1:]
+                self.assertEqual(import_lines(lines_of([page])).reconciliation.status, ReconciliationStatus.FAILED)
+
+    def test_card_warning_is_not_a_card_statement(self) -> None:
+        for text, kind in (("Never share your debit/credit card PIN", "bank"), ("ATM, Debit or Credit Card", "bank"),
+                           ("Credit card statement", "card"), ("Credit Limit 81,234.00", "card")):
+            with self.subTest(text):
+                self.assertEqual(parse_lines([Line(1, 1, text)]).account_type, kind)
+
+    def test_two_currencies_are_not_guessed(self) -> None:
+        page = [line.replace("SAVINGS ACCOUNT        INR", "SAVINGS  USD   INR") for line in self.SAVINGS]
+        with self.assertRaisesRegex(StatementError, "currency"):
+            import_lines(lines_of([page]))
+
     def test_odd_comma_grouping_is_not_an_amount(self) -> None:
         self.assertEqual(trailing_amounts("Rent 1,36,250.75")[0][0].value, Decimal("136250.75"))
         self.assertEqual(trailing_amounts("Rent 1,00,36,250.75")[0][0].value, Decimal("10036250.75"))
