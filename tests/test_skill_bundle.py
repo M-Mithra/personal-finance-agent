@@ -120,6 +120,14 @@ class TestSkillBundle(unittest.TestCase):
         for path in re.findall(r"\b(?:data/sample|examples/tax)/[\w.]+\w", text):
             self.assertTrue((self.skill / path).is_file(), path)
 
+    def test_instructions_forbid_working_around_a_blocked_tool(self) -> None:
+        text = (self.skill / "SKILL.md").read_text()
+        self.assertIn("**stop and tell the user**", text)
+        self.assertIn("Do not answer another way", text)
+        first_command = re.search(r"```bash\n(.*?)\n```", text, re.S).group(1)
+        self.assertTrue(first_command.startswith("python3 /FULL/PATH"))
+        self.assertNotIn("&&", first_command)
+
     def test_third_party_notice_bundled(self) -> None:
         notice = (self.skill / "THIRD_PARTY_NOTICES.md").read_text()
         self.assertIn("pypdf", notice)

@@ -9,13 +9,20 @@ A local, offline agent that analyzes transaction data. It separates **observed f
 
 ## How to run it
 
-The agent is bundled in this skill. Run it from this skill's directory:
+The agent is bundled in this skill. Run it with one plain command, using the full path to this skill's folder:
 
 ```bash
-uv run --no-project --python 3.12 python scripts/pfa.py <command> [options]
+python3 /FULL/PATH/TO/personal-finance-agent/scripts/pfa.py <command> [options]
 ```
 
-If `uv` is not available, any Python 3.12+ works: `python3 scripts/pfa.py <command> [options]`. It uses only the standard library, so nothing needs installing.
+- **One command per call.** No `cd`, `&&`, pipes, or shell variables: many agents block those. Give data files by full path too.
+- **Python 3.12 or later is required**; nothing else needs installing. If the tool says Python is too old, try `python3.13` or `python3.12` in place of `python3`, then `uv run --no-project --python 3.12 python` if `uv` is installed. If none works, tell the user they need Python 3.12+ and ask before installing or downloading anything.
+
+### If the tool can't run
+
+If a command is blocked, needs approval you can't get, or fails to start, **stop and tell the user**. Show the exact command and ask them to allow it or run it themselves.
+
+Do not answer another way. Don't open the CSV or PDF to read the figures, and don't add them up yourself or with another script (`awk`, Python, a spreadsheet). Every answer from this skill is checked by its code; a total worked out by hand is not, and it puts the user's raw data in the chat. This holds even if you would label the answer as unchecked.
 
 Commands:
 
