@@ -22,6 +22,8 @@ export const Icon = {
   Upload: (p: IconProps) => <Svg {...p}><path d="M12 15V4M7.5 8.5L12 4l4.5 4.5" /><path d="M4 15v3a2 2 0 002 2h12a2 2 0 002-2v-3" /></Svg>,
   File: (p: IconProps) => <Svg {...p}><path d="M14 3H7a2 2 0 00-2 2v14a2 2 0 002 2h10a2 2 0 002-2V8z" /><path d="M14 3v5h5" /></Svg>,
   Lock: (p: IconProps) => <Svg {...p}><rect x="5" y="11" width="14" height="10" rx="2" /><path d="M8 11V8a4 4 0 018 0v3" /></Svg>,
+  Cloud: (p: IconProps) => <Svg {...p}><path d="M7 18.5a4.5 4.5 0 01-.6-8.96A6 6 0 0118 8.8a4.9 4.9 0 01-.6 9.7z" /></Svg>,
+  Swap: (p: IconProps) => <Svg {...p}><path d="M4 8h14M14 4l4 4-4 4M20 16H6M10 12l-4 4 4 4" /></Svg>,
   Send: (p: IconProps) => <Svg {...p}><path d="M5 12h13M13 6l6 6-6 6" /></Svg>,
   Sun: (p: IconProps) => <Svg {...p}><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" /></Svg>,
   Moon: (p: IconProps) => <Svg {...p}><path d="M20 14.5A8 8 0 019.5 4a8 8 0 1010.5 10.5z" /></Svg>,

@@ -57,19 +57,17 @@ browser ── React app (static, built by Vite) ──fetch /api/*──▶ htt
   - for statements, a **receipt** printed like a till roll: opening balance, + money in, − money out, = computed, printed closing, checks passed, and a *Reconciled* stamp;
   - a drag-and-drop or file-picker upload, with statement options (currency, year, day/month order, account type) and a "stays on this computer" note.
   - A statement that doesn't reconcile is refused with the first failing checks, which name the page and line, and the previous data stays loaded.
-- **Overview (centre):**
-  - month tabs;
-  - one hero figure (spent this month, with the change vs the previous month; spending up is shown as unfavourable);
-  - four stat tiles;
-  - spending by month (selected month in the series hue, others muted; click a bar to switch month);
-  - categories as horizontal bars with share in the tooltip;
-  - top merchants and the largest expenses.
-  - Every block shows a **Verified** chip (icon + label, never colour alone) from independent re-verification. Data without categories gets an explanation, not an empty chart.
+- **The month (centre):**
+  - one panel: what was spent, the change from the previous month, a bar for every day (point at one to read it), money in, the biggest payment, and money moved between the user's own accounts, which is not counted;
+  - categories as bars, the shops and people paid, spending by month (only with two or more months), and the biggest payments;
+  - one line says that every spending total was calculated twice and matched. A block shows a warning chip only if its own check did not pass.
 - **Ask (right):**
-  - a choice of Deterministic, Ollama or Gemini. Unavailable providers are disabled, with the reason, and the Gemini note says data leaves the machine;
-  - suggested questions built from the months in the data.
-  - Answers show their monetary figures highlighted as computed values, a status badge, and a **proof trail** (Understood → Planned → Computed · n → Verified · n/n → Answered).
-  - **Show the work** reveals the evidence from each tool with its trust, any notes or errors, the full lifecycle trace, and the run ID.
+  - starter questions built from the months in the data, and two more after each answer;
+  - progress is shown one step at a time. The steps follow a clock, because the server sends the answer in one piece;
+  - lists in an answer are drawn as bars from the verified evidence, only when the whole list matches it. Otherwise the text is shown as written;
+  - one line under an answer says "Amounts checked" and, for a model, "worded by Gemini". It opens to the sums that were run, notes and a technical log;
+  - only usable models are offered. The first time one is chosen, a notice lists what it gets and never gets, and it is used only after "Use Gemini". Tax questions never go to a model;
+  - drag the left edge to change the width (arrow keys work, double-click resets). The width is remembered. On narrower screens the panel is below, and its height can be dragged.
 - **Tax tab** (top-bar switch, or `?view=tax`):
   - *left:* country (one per rule pack), "Try the India example", tax year (from the packs), quick fields for the common figures (salary, tax withheld, regime / filing status, HRA and rent, 80C/80D, IRA/HSA, pension, Gift Aid) and the full profile as JSON, kept in step both ways. Fields that bank data can fill say "from bank data" when empty. Then the third-party statement CSV (AIS / 26AS / 1099 / P60), the "as of" date, and **Compute and verify**;
   - *centre:* the review in workpaper order. A combined alert for filing deadlines due within 30 days comes first. Then: hero total tax with the verification chip, then refund or balance due, taxable income, best position and points to resolve. Then filing positions as bars or a table, the return form with its caveats, flags by severity (icon and label, never colour alone), the AIS / 26AS match, and the computation sheet (section and source on every line, with transaction IDs on hover, an optional slab-by-slab view, and the independent checks). Then dates, advance tax, lawful savings (with missed ones apart), what was read from the bank, the document checklist, working notes, sources and the disclaimer;

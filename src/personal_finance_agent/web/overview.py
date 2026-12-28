@@ -76,6 +76,18 @@ def _own_payees(report) -> list[str]:
                    if before.direction is not after.direction})
 
 
+def _days(in_month: Sequence[Transaction], period: Period, total: Decimal) -> list[dict[str, object]]:
+    """Spending for every day of the month; empty unless it adds up to the verified total."""
+    spent: dict[int, list[Decimal]] = {day: [] for day in range(1, period.end.day + 1)}
+    for t in in_month:
+        if t.direction is Direction.EXPENSE:
+            spent[t.date.day].append(t.amount)
+    if sum((amount for amounts in spent.values() for amount in amounts), Decimal("0")) != total:
+        return []
+    return [{"day": day, "total": _money(sum(amounts, Decimal("0"))), "count": len(amounts)}
+            for day, amounts in spent.items()]
+
+
 def month_overview(transactions: Sequence[Transaction], month: str) -> dict[str, object]:
     """Totals, change vs the previous month, categories, merchants, largest."""
     year, number = (int(part) for part in month.split("-"))
@@ -103,12 +115,16 @@ def month_overview(transactions: Sequence[Transaction], month: str) -> dict[str,
         }
 
     total = summary.total
+    in_month = [t for t in transactions if period.contains(t.date) and t.currency == currency]
+    transfers = [t.amount for t in in_month if t.direction is Direction.TRANSFER]
     return {
         "month": period.label,
         "currency": currency,
         "mixed_currencies": len({t.currency for t in transactions}) > 1,
         "summary": {"total": _money(total), "count": summary.transaction_count, "trust": summary_trust},
         "comparison": comparison,
+        "days": _days(in_month, period, total),
+        "transfers": {"count": len(transfers), "total": _money(sum(transfers, Decimal("0")))},
         "categories": {
             "trust": category_trust,
             "items": [

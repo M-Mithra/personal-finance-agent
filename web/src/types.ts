@@ -93,6 +93,8 @@ export interface Overview {
     items: { id: string; amount: string; merchant: string | null; description: string; category: string | null; date: string }[];
   };
   income: string;
+  days?: { day: number; total: string; count: number }[];
+  transfers?: { count: number; total: string };
 }
 
 export type ResponseStatus =

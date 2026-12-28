@@ -157,7 +157,7 @@ Apps that take MCP servers (Claude Desktop, Cursor, LangChain through `langchain
 
 ## Privacy
 
-The tool runs locally and uploads nothing. But its output is read by you: if your model runs in the cloud, the figures and merchant names in the answers go there. Tell the user this before using their real data, and don't print or read the raw file when the tool can answer. Do not upload the file or its contents anywhere. The tool has an optional `--provider gemini` mode that sends transaction summaries to Google. Use it only if the user explicitly asks, and tell them what gets sent first.
+The tool runs locally and uploads nothing. But its output is read by you: if your model runs in the cloud, the figures and merchant names in the answers go there. Tell the user this before using their real data, and don't print or read the raw file when the tool can answer. Do not upload the file or its contents anywhere. The tool has an optional `--provider gemini` mode that sends the question, totals, categories and payee names to Google. Use it only if the user explicitly asks, and tell them what gets sent first.
 
 ## License
 

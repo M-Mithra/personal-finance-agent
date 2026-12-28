@@ -166,7 +166,7 @@ The project is built in slices, from deterministic foundation to experimental LL
 ### LLM Providers (Experimental)
 - `OllamaLLMClient` adapter for Ollama's local HTTP API (stdlib only, no SDK)
 - Qwen3:1.7B is the current **provisional** MVP model candidate; Qwen3:4B retained as evaluation baseline
-- `GeminiLLMClient` adapter (hosted) behind the same interface, installed via the optional `gemini` extra (`uv sync --extra gemini`; included in the dev group). When used, summaries of your transactions are sent to Google's Gemini API
+- `GeminiLLMClient` adapter (hosted) behind the same interface, installed via the optional `gemini` extra (`uv sync --extra gemini`; included in the dev group). When used, your question, totals, categories and the names of shops or people you paid are sent to Google's Gemini API; bank descriptions and reference numbers are not
 - Shared `create_llm_client(provider, ...)` factory used by the CLI and the evaluation runner
 
 ### Command Line Interface
@@ -208,7 +208,7 @@ Run the full test suite (offline, deterministic, no model needed):
 uv run python -m unittest discover -s tests
 ```
 
-Current test suite: **664 tests: 662 pass, 2 skipped** (the live-provider tests, off by default). LLM-loop and CLI tests use the scripted `FakeLLMClient`.
+Current test suite: **677 tests: 675 pass, 2 skipped** (the live-provider tests, off by default). LLM-loop and CLI tests use the scripted `FakeLLMClient`.
 
 Live provider tests call real models and only run when you opt in:
 

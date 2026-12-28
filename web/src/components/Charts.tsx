@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { compactMoney, money, monthLabel, niceTicks, shortMonth } from "../format";
+import { compactMoney, dayOfMonth, money, monthLabel, niceTicks, shortMonth } from "../format";
 
 function useWidth<T extends HTMLElement>() {
   const ref = useRef<T>(null);
@@ -119,5 +119,41 @@ export function HBars({ items, currency, label, format }: {
         );
       })}
     </div>
+  );
+}
+
+/** A month of spending, one bar a day. Point at a day to read it; the biggest day is shown otherwise. */
+export function DayBars({ days, month, currency }: {
+  days: { day: number; total: string; count: number }[]; month: string; currency?: string | null;
+}) {
+  const [picked, setPicked] = useState<number | null>(null);
+  const most = days.reduce((a, b) => (Number(b.total) > Number(a.total) ? b : a), days[0]);
+  if (!most || Number(most.total) === 0) return null;
+  const shown = days.find((d) => d.day === picked) ?? most;
+  const pick = (event: React.PointerEvent<HTMLDivElement>) => {
+    const box = event.currentTarget.getBoundingClientRect();
+    const index = Math.floor(((event.clientX - box.left) / box.width) * days.length);
+    setPicked(days[Math.min(Math.max(index, 0), days.length - 1)].day);
+  };
+  return (
+    <figure className="days">
+      <figcaption className="days-read">
+        <span>{picked === null ? "Biggest day" : dayOfMonth(month, shown.day)}</span>
+        <b>{picked === null && `${dayOfMonth(month, shown.day)}, `}{Number(shown.total) ? money(shown.total, currency) : "nothing spent"}</b>
+        {shown.count > 1 && <span>in {shown.count} payments</span>}
+      </figcaption>
+      <div className="days-plot" aria-hidden="true" onPointerMove={pick} onPointerDown={pick} onPointerLeave={() => setPicked(null)}>
+        {days.map((d) => (
+          <span key={d.day} className={`day${d.day === shown.day ? " on" : ""}`}>
+            <i style={{ height: Number(d.total) ? `${Math.max((Number(d.total) / Number(most.total)) * 100, 4)}%` : "2px", animationDelay: `${d.day * 9}ms` }} />
+          </span>
+        ))}
+      </div>
+      <div className="days-axis" aria-hidden="true"><span>1</span><span>{Math.ceil(days.length / 2)}</span><span>{days.length}</span></div>
+      <table className="sr-only">
+        <caption>Spending by day</caption>
+        <tbody>{days.filter((d) => d.count > 0).map((d) => <tr key={d.day}><th scope="row">{dayOfMonth(month, d.day)}</th><td>{money(d.total, currency)}</td></tr>)}</tbody>
+      </table>
+    </figure>
   );
 }

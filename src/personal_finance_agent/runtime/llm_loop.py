@@ -103,7 +103,9 @@ _SYSTEM_INSTRUCTION = (
     "user asks which categories they spent on, name every one in the evidence. "
     "When the user asks why, say which categories or shops the amount came from, "
     "calling a tool for them if you have not; if the evidence cannot show the "
-    "reason, say so."
+    "reason, say so. The evidence covers spending only: transfers, income and "
+    "refunds are left out, and lists are cut short. So never say that a payment "
+    "does not exist; say that it is not in the spending you were shown."
 )
 
 # Categories shown to the model; more than this is unusual, and the rest are counted.
@@ -312,6 +314,14 @@ _DateLike = tuple[int, int]
 # ---------------------------------------------------------------------------
 
 
+def _public_name(name: str | None) -> str | None:
+    """A payee name without payment IDs, phone or account numbers a bank put in it."""
+    if name is None:
+        return None
+    hidden = re.sub(r"\S*@\S*|\S*\d(?:[ -]?\d){5,}\S*", "[number hidden]", name)
+    return " ".join(hidden.split())
+
+
 def summarise_observation_for_llm(
     observation: Observation, subject: str | None = None,
 ) -> dict[str, object]:
@@ -322,7 +332,8 @@ def summarise_observation_for_llm(
 
     Observations are reduced to structured metadata: the action name, whether
     it succeeded, and a compact summary of the result or error. Raw transaction
-    data is never surfaced to the model.
+    data is never surfaced to the model, and neither are bank descriptions:
+    they hold payment reference numbers.
     """
     summary: dict[str, object] = {
         "action_name": observation.action_name,
@@ -396,7 +407,7 @@ def _summarise_result(result: object, subject: str | None = None) -> dict[str, o
             "period_label": result.period.label,
             "merchant_count": len(result.merchants),
             "top_merchants": [
-                {"merchant": entry.merchant, "total": str(entry.total)}
+                {"merchant": _public_name(entry.merchant), "total": str(entry.total)}
                 for entry in result.merchants[:5]
             ],
         }
@@ -404,7 +415,7 @@ def _summarise_result(result: object, subject: str | None = None) -> dict[str, o
             summary["merchant_asked_about"] = {
                 "name": subject,
                 "matches": [
-                    {"merchant": entry.merchant, "total": str(entry.total)}
+                    {"merchant": _public_name(entry.merchant), "total": str(entry.total)}
                     for entry in matching_merchants(result, subject)
                 ],
                 "names_with_no_purchases": unmatched_names(result, subject),
@@ -422,10 +433,8 @@ def _summarise_result(result: object, subject: str | None = None) -> dict[str, o
             "largest": [
                 {
                     "rank": entry.rank,
-                    "transaction_id": entry.transaction_id,
                     "amount": str(entry.amount),
-                    "merchant": entry.merchant,
-                    "description": entry.description,
+                    "merchant": _public_name(entry.merchant),
                 }
                 for entry in result.largest[:5]
             ],
