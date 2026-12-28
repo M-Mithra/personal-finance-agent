@@ -579,6 +579,21 @@ class TestAnswerQuality(unittest.TestCase):
                                         _tool("spending_summary", {"period": "2025-08"}), _final(text))
                     self.assertEqual(state.response, "You spent USD 400.00.")
 
+    def test_month_without_data_is_not_reported_as_zero_spending(self) -> None:
+        cases = (
+            ("Compare my spending in June 2025 and August 2025",
+             _tool("period_comparison", {"period_a": "2025-06", "period_b": "2025-08"}),
+             "Spending rose from $0.00 in June to $400.00 in August."),
+            ("How much did I spend in October 2025?",
+             _tool("spending_summary", {"period": "2025-10"}), "You had no spending in October."),
+        )
+        for question, call, draft in cases:
+            with self.subTest(question=question):
+                state, _ = self.ask(question, call, _final(draft))
+                self.assertEqual(state.termination_reason, LLMTerminationReason.MISSING_DATA.value)
+                self.assertEqual(state.response, run(question, _tx()).response)
+                self.assertNotEqual(state.response, draft)
+
     def test_wrapped_answer_still_has_its_figures_checked(self) -> None:
         state, _ = self.ask("How much did I spend in August?",
                             _tool("spending_summary", {"period": "2025-08"}),
