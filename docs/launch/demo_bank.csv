@@ -1,0 +1,14 @@
+transaction_id,date,description,merchant,amount,direction,category,currency
+D001,2026-10-01,Salary,ACME WIDGETS,62000.00,income,,INR
+D002,2026-10-02,Rent,SUNRISE HOMES,16000.00,expense,Rent,INR
+D003,2026-10-03,Mobile plan,TELCO ONE,599.00,expense,Utilities,INR
+D004,2026-10-04,Groceries,GREEN GROCER,1840.00,expense,Groceries,INR
+D005,2026-10-06,Streaming,STREAMPLUS,499.00,expense,Subscriptions,INR
+D006,2026-10-07,Lunch,CORNER CAFE,420.00,expense,Dining,INR
+D007,2026-10-09,Cab,CITY CABS,310.00,expense,Transport,INR
+D008,2026-10-11,Groceries,GREEN GROCER,1520.00,expense,Groceries,INR
+D009,2026-10-13,Power bill,CITY POWER,1275.00,expense,Utilities,INR
+D010,2026-10-15,Bank transfer,ASHA EXAMPLE,25000.00,expense,,INR
+D011,2026-10-18,Books,PAGE TURNER,890.00,expense,Shopping,INR
+D012,2026-10-22,Dinner,SPICE HOUSE,1650.00,expense,Dining,INR
+D013,2026-10-26,Groceries,GREEN GROCER,1610.00,expense,Groceries,INR

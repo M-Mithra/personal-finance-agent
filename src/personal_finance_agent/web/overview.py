@@ -11,6 +11,7 @@ from collections.abc import Sequence
 from decimal import Decimal
 
 from ..models import Direction, Period, Transaction
+from ..own_accounts import payee_name
 from ..runtime.checks import verify_for
 from ..runtime.tools import execute_tool
 
@@ -63,7 +64,16 @@ def dataset_summary(report, source_name: str) -> dict[str, object]:
         "statement": report.statement,
         "own_transfers": report.own_transfers,
         "questions_for_user": [q.to_dict() for q in report.questions],
+        "own_payees": _own_payees(report),
     }
+
+
+def _own_payees(report) -> list[str]:
+    """Names in this file that the user's saved answers turned into transfers."""
+    if report.as_loaded is None or not report.own_transfers:
+        return []
+    return sorted({payee_name(after) for before, after in zip(report.as_loaded, report.transactions)
+                   if before.direction is not after.direction})
 
 
 def month_overview(transactions: Sequence[Transaction], month: str) -> dict[str, object]:

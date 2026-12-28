@@ -40,18 +40,19 @@ class PayeeFileError(ValueError):
 
 @dataclass(frozen=True, slots=True)
 class Question:
-    """A payment only the user can explain."""
+    """Large payments to one payee that only the user can explain."""
 
-    transaction_id: str
+    transaction_id: str         # of the latest of them
     date: str
     payee: str
-    amount: Decimal
+    amount: Decimal             # all of them together
     currency: str
     share: Decimal              # of all spending in the file, same currency
+    payments: int = 1
 
     def to_dict(self) -> dict[str, str]:
         return {"transaction_id": self.transaction_id, "date": self.date, "payee": self.payee,
-                "amount": str(self.amount), "currency": self.currency,
+                "amount": str(self.amount), "currency": self.currency, "payments": str(self.payments),
                 "percent_of_spending": str((self.share * 100).quantize(Decimal("1")))}
 
 
@@ -123,14 +124,20 @@ def apply_answers(transactions: Iterable[Transaction], answers: dict[str, dict[s
 
 
 def questions(transactions: Sequence[Transaction], answers: dict[str, dict[str, str]]) -> tuple[Question, ...]:
-    """Large payments to payees the user has not explained yet, largest first."""
+    """Large payments to payees the user has not explained yet, one entry per payee, largest first."""
     found = []
     for currency in sorted({t.currency for t in transactions}):
         spent = [t for t in transactions if t.direction is Direction.EXPENSE and t.currency == currency]
         total = sum((t.amount for t in spent), Decimal("0"))
         if len(spent) < MIN_PAYMENTS or not total:
             continue
-        found += [Question(t.transaction_id, t.date.isoformat(), payee_name(t), t.amount, currency, t.amount / total)
-                  for t in spent
-                  if t.amount >= LARGE_SHARE * total and payee_key(payee_name(t)) not in answers]
+        by_payee: dict[str, list[Transaction]] = {}
+        for t in spent:
+            if t.amount >= LARGE_SHARE * total and payee_key(payee_name(t)) not in answers:
+                by_payee.setdefault(payee_key(payee_name(t)), []).append(t)
+        for group in by_payee.values():
+            latest = max(group, key=lambda t: t.date)
+            amount = sum((t.amount for t in group), Decimal("0"))
+            found.append(Question(latest.transaction_id, latest.date.isoformat(), payee_name(latest), amount,
+                                  currency, amount / total, len(group)))
     return tuple(sorted(found, key=lambda q: (-q.share, q.date)))

@@ -40,6 +40,17 @@ export interface StatementReport {
   notes: string[];
 }
 
+/** Large payments to one payee; only the user knows whether they are spending. */
+export interface PayeeQuestion {
+  transaction_id: string;
+  date: string;
+  payee: string;
+  amount: string;
+  currency: string;
+  payments: string;
+  percent_of_spending: string;
+}
+
 export interface Dataset {
   source: string;
   kind: "sample" | "csv" | "statement";
@@ -53,6 +64,9 @@ export interface Dataset {
   directions: Record<string, number>;
   monthly_spending: { month: string; total: string; currency: string }[];
   statement: StatementReport | null;
+  own_transfers: number;
+  own_payees: string[];
+  questions_for_user: PayeeQuestion[];
 }
 
 export interface Overview {

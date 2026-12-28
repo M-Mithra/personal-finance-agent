@@ -71,6 +71,7 @@ class DataReport:
     statement: dict[str, object] | None = None  # reconciliation report for PDF/text statements
     own_transfers: int = 0                 # rows the user's saved answers turned into transfers
     questions: tuple[Question, ...] = ()   # large payments only the user can explain
+    as_loaded: tuple[Transaction, ...] | None = None  # before saved answers, so one can be undone
 
     @property
     def date_range(self) -> tuple[str, str] | None:
@@ -143,12 +144,12 @@ def report_from_import(path: Path, result) -> DataReport:
     raw = [RawRecord(index, row, f"{path.name}:{row['transaction_id']}")
            for index, row in enumerate(result.rows, 1)]
     validated = validate_records(raw)
-    return _with_answers(DataReport(path=path, is_sample=False,
+    return with_answers(DataReport(path=path, is_sample=False,
                                     transactions=tuple(normalize_records(validated.accepted)),
                                     rejected=validated.rejected, statement=result.report()))
 
 
-def _with_answers(report: DataReport) -> DataReport:
+def with_answers(report: DataReport) -> DataReport:
     """Apply what the user has said about payees, and note what is still unclear."""
     if report.is_sample:
         return report
@@ -156,8 +157,9 @@ def _with_answers(report: DataReport) -> DataReport:
         answers = load_answers()
     except PayeeFileError as exc:
         raise CLIError(str(exc)) from exc
-    transactions, changed = apply_answers(report.transactions, answers)
-    return replace(report, transactions=transactions, own_transfers=changed,
+    original = report.transactions if report.as_loaded is None else report.as_loaded
+    transactions, changed = apply_answers(original, answers)
+    return replace(report, transactions=transactions, as_loaded=original, own_transfers=changed,
                    questions=questions(transactions, answers))
 
 
@@ -212,7 +214,7 @@ def load_transactions(path: str | Path | None,
             f"{csv_path} has no usable transactions "
             f"({len(validated.rejected)} row(s) rejected; run `check` for details)"
         )
-    return _with_answers(DataReport(
+    return with_answers(DataReport(
         path=csv_path,
         is_sample=is_sample,
         transactions=tuple(normalize_records(validated.accepted)),
@@ -323,6 +325,12 @@ def _exit_code(state: AgentState) -> int:
     return EXIT_OK if state.response_status in _ANSWERED else EXIT_UNVERIFIED
 
 
+def _when(question: Question) -> str:
+    if question.payments == 1:
+        return f"on {question.date}"
+    return f"in {question.payments} payments (latest {question.date})"
+
+
 def _notice(report: DataReport, args: argparse.Namespace) -> None:
     """Context the user should see, on stderr so --json stdout stays clean."""
     if report.is_sample:
@@ -332,7 +340,7 @@ def _notice(report: DataReport, args: argparse.Namespace) -> None:
         print(f"note: {report.own_transfers} payment(s) to or from accounts you marked as your own are "
               "not counted as spending or income.", file=sys.stderr)
     for q in report.questions:
-        print(f"question: {q.currency} {q.amount:.2f} to {q.payee!r} on {q.date} is "
+        print(f"question: {q.currency} {q.amount:.2f} to {q.payee!r} {_when(q)} is "
               f"{q.to_dict()['percent_of_spending']}% of the spending in this file. Is it real spending, or money "
               f"moved to the user's own account? It is counted as spending until answered with: "
               f"payees --own NAME (or --spending NAME)", file=sys.stderr)
@@ -476,7 +484,7 @@ def _cmd_payees(args: argparse.Namespace) -> int:
     if report:
         print("Payments to explain:" if open_questions else "Payments to explain: none")
         for q in open_questions:
-            print(f"  {q.date}  {q.currency} {q.amount:.2f}  {q.payee}  "
+            print(f"  {q.currency} {q.amount:.2f}  {q.payee}, {_when(q)}  "
                   f"({q.to_dict()['percent_of_spending']}% of spending)")
     return EXIT_OK
 

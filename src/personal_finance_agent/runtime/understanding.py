@@ -446,6 +446,34 @@ def _invalid_month(normalized: str) -> str | None:
     return None
 
 
+_WHOLE_YEAR_RE = re.compile(
+    r"\b(?:in|for|during|over|throughout|across)\s+(?:(?:all|the)\s+)?(?:of\s+)?(?:(?:whole|full|entire)\s+)?"
+    r"(?:year\s+)?(?:of\s+)?(?P<year>(?:19|20)\d{2})\b(?![-/.,]?\d)",
+    re.IGNORECASE,
+)
+
+
+def months_in(transactions) -> tuple[str, ...]:
+    """The months (``YYYY-MM``) that have transactions, in order."""
+    return tuple(sorted({f"{t.date.year:04d}-{t.date.month:02d}" for t in transactions}))
+
+
+def _spell_out_year(request: str, data_months: tuple[str, ...]) -> tuple[str, str | None]:
+    """Rewrite "in 2026" as that year's first to last month in the data.
+
+    Only when one year and no month is named. A year without data is left
+    alone, so the user is asked and told which months exist.
+    """
+    match = _WHOLE_YEAR_RE.search(request)
+    if match is None or _PERIOD_TOKEN_RE.search(request) or len(_YEAR_RE.findall(request)) != 1:
+        return request, None
+    months = [month for month in data_months if month.startswith(match.group("year"))]
+    if not months:
+        return request, None
+    span = f"in {months[0]}" if len(months) == 1 else f"from {months[0]} to {months[-1]}"
+    return request[:match.start()] + span + request[match.end():], match.group("year")
+
+
 def _expand_range(normalized: str, periods: tuple[object, ...]) -> tuple[object, ...]:
     """Fill in the months of "June to August"; other requests are unchanged."""
     from .tools import _period_for_month
@@ -543,9 +571,7 @@ def apply_understanding(state, understanding: UnderstandResult, transactions) ->
     state.explain = understanding.explain
     state.compare = understanding.compare
     state.clarification = understanding.clarification
-    state.data_months = tuple(
-        sorted({f"{item.date.year:04d}-{item.date.month:02d}" for item in transactions})
-    )
+    state.data_months = months_in(transactions)
     state.assumptions.extend(understanding.warnings)
 
 
@@ -568,6 +594,7 @@ def understand(
     request: str,
     default_year: int | None = None,
     merchants: tuple[str, ...] = (),
+    data_months: tuple[str, ...] = (),
 ) -> UnderstandResult:
     """Determine the intent and relevant periods for a user request.
 
@@ -575,7 +602,8 @@ def understand(
     nearby. Callers that have the transaction set should pass the year of its
     most recent transaction; it falls back to :data:`DEFAULT_YEAR`.
     ``merchants`` are the names in the user's data, so a merchant they really
-    use is recognised however the question is worded.
+    use is recognised however the question is worded. ``data_months``
+    (``YYYY-MM``) lets "in 2026" stand for that year's months in the data.
     """
     if default_year is None:
         default_year = DEFAULT_YEAR
@@ -586,6 +614,7 @@ def understand(
             detail="empty request",
         )
 
+    request, whole_year = _spell_out_year(request, data_months)
     normalized = " " + request.strip().lower() + " "
 
     if _check_unsupported(normalized) or _ADVICE_RE.search(request):
@@ -702,6 +731,13 @@ def understand(
                 "your total for a month, or look up a shop or category by name, for example: "
                 "'How much did I spend at FreshMart in August?'",
             )
+
+    if whole_year and (compare or intent in _CHANGE_INTENTS
+                       or (intent in _LISTING_INTENTS and subject is None and not categories)):
+        return ask(
+            "request needs a month, not a whole year",
+            f"I can add up a whole year, but I do lists and comparisons by month. Which month of {whole_year}?",
+        )
 
     needs_period = intent not in (Intent.UNSUPPORTED, Intent.AMBIGUOUS)
     if needs_period and not periods:

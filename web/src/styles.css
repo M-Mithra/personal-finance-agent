@@ -489,3 +489,9 @@ details.work summary svg { transition: transform 0.15s; }
   .deadline-date { grid-column: 1 / -1; }
 }
 .input::placeholder { color: var(--ink-3); font-style: italic; }
+
+.payee-list { display: grid; gap: 10px; }
+.payee-list p { overflow-wrap: anywhere; }
+.payee-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.payee-own { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 13px; }
+.payee-own span { min-width: 0; overflow-wrap: anywhere; }

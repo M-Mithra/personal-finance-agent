@@ -59,8 +59,10 @@ from ..cli import (
     load_transactions,
     report_from_import,
     state_to_dict,
+    with_answers,
 )
 from ..config import AppConfig
+from ..own_accounts import OWN, SPENDING, forget, payee_key, payee_name, remember
 from ..runtime.llm_loop import summarise_observation_for_llm
 from .overview import dataset_summary, month_overview
 from .tax_api import (
@@ -251,6 +253,8 @@ class _Handler(BaseHTTPRequestHandler):
                 return self._send_json(HTTPStatus.OK, dataset_summary(report, "Sample data"))
         if url.path == "/api/dataset/upload":
             return self._upload(url)
+        if url.path == "/api/payees":
+            return self._payees()
         if url.path == "/api/ask":
             return self._ask()
         if url.path == "/api/tax/sample":
@@ -306,6 +310,28 @@ class _Handler(BaseHTTPRequestHandler):
         with self.app.lock:
             self.app.report, self.app.source_name = report, name
             return self._send_json(HTTPStatus.OK, dataset_summary(report, name))
+
+    def _payees(self) -> None:
+        """Save (or undo) what the user says a payee in the loaded file is."""
+        data = self._read_json()
+        if data is None:
+            return None
+        name, kind = data.get("payee"), data.get("kind")
+        if not isinstance(name, str) or kind not in (OWN, SPENDING, "forget"):
+            return self._error(HTTPStatus.BAD_REQUEST, "give a payee, and a kind of own, spending or forget")
+        with self.app.lock:
+            report = self.app.report
+            if report.is_sample or payee_key(name) not in {payee_key(payee_name(t)) for t in report.transactions}:
+                return self._error(HTTPStatus.NOT_FOUND, "no such payee in the loaded file")
+            try:
+                if kind == "forget":
+                    forget(name)
+                else:
+                    remember(name, kind)
+                self.app.report = with_answers(report)
+            except (CLIError, ValueError, OSError) as exc:
+                return self._error(HTTPStatus.INTERNAL_SERVER_ERROR, f"could not save the answer: {exc}")
+            return self._send_json(HTTPStatus.OK, dataset_summary(self.app.report, self.app.source_name))
 
     def _ask(self) -> None:
         data = self._read_json()
