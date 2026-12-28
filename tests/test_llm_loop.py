@@ -560,6 +560,71 @@ class TestBuildRequestAndSummaries(unittest.TestCase):
         self.assertEqual(summary["action_name"], "spending_summary")
 
 
+class TestAnswerQuality(unittest.TestCase):
+    """Weak answers seen from a small live model, 2026-12-29."""
+
+    def ask(self, question: str, *script: ModelResponse) -> tuple[AgentState, FakeLLMClient]:
+        fake = FakeLLMClient(list(script))
+        return run_llm_loop(question, _tx(), fake), fake
+
+    def test_answer_wrapped_in_json_is_shown_as_text(self) -> None:
+        bodies = (
+            '{"action_type": "final_response", "action": {"response": "You spent USD 400.00."}}',
+            '{"final_response": "You spent USD 400.00."}',
+        )
+        for body in bodies:
+            for text in (body, f"```json\n{body}\n```"):
+                with self.subTest(text=text):
+                    state, _ = self.ask("How much did I spend in August?",
+                                        _tool("spending_summary", {"period": "2025-08"}), _final(text))
+                    self.assertEqual(state.response, "You spent USD 400.00.")
+
+    def test_wrapped_answer_still_has_its_figures_checked(self) -> None:
+        state, _ = self.ask("How much did I spend in August?",
+                            _tool("spending_summary", {"period": "2025-08"}),
+                            _final('{"response": "You spent USD 999.00."}'))
+        self.assertEqual(state.termination_reason, LLMTerminationReason.GROUNDING_FALLBACK.value)
+        self.assertNotIn("999", state.response)
+
+    def test_json_without_an_answer_is_retried(self) -> None:
+        for bad in ('{"action_type": "tool_call", "name": "spending_summary"}', '{"response": "cut o'):
+            with self.subTest(bad=bad):
+                state, fake = self.ask("How much did I spend in August?",
+                                       _tool("spending_summary", {"period": "2025-08"}),
+                                       _final(bad), _final("You spent USD 400.00."))
+                self.assertEqual(state.response, "You spent USD 400.00.")
+                self.assertEqual(fake.remaining, 0)
+
+    def _merchant_evidence(self, name: str) -> dict:
+        state, _ = self.ask(f"How much did I spend at {name} in August 2025?",
+                            _tool("merchant_analysis", {"period": "2025-08"}), _final("Done."))
+        self.assertEqual(state.subject, name)
+        summary = summarise_observation_for_llm(state.observations[-1], state.subject)
+        return summary["result_summary"]["merchant_asked_about"]
+
+    def test_model_is_told_when_a_named_merchant_is_absent(self) -> None:
+        asked = self._merchant_evidence("Amazon")
+        self.assertEqual((asked["matches"], asked["names_with_no_purchases"]), ([], ["Amazon"]))
+
+    def test_model_is_told_what_was_spent_at_a_named_merchant(self) -> None:
+        asked = self._merchant_evidence("FreshMart")
+        self.assertEqual([m["merchant"] for m in asked["matches"]], ["FreshMart"])
+        self.assertEqual(asked["names_with_no_purchases"], [])
+
+    def test_model_sees_every_category(self) -> None:
+        from personal_finance_agent.analytics import category_analysis
+        from personal_finance_agent.models import Period
+        from dataclasses import replace
+        import datetime as _dt
+        row = next(t for t in _tx() if t.date.month == 8 and t.direction.value == "expense")
+        rows = [replace(row, transaction_id=f"C{n}", category=f"Category {n}") for n in range(10)]
+        result = category_analysis(rows, Period(_dt.date(2025, 8, 1), _dt.date(2025, 8, 31), "2025-08"))
+        summary = summarise_observation_for_llm(
+            Observation(action_name="category_analysis", success=True, result=result))["result_summary"]
+        self.assertEqual(len(summary["categories"]), 10)
+        self.assertEqual(summary["categories_not_listed"], 0)
+
+
 if __name__ == "__main__":
     unittest.main()
 
