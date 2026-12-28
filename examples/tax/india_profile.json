@@ -1,0 +1,30 @@
+{
+  "name": "Synthetic taxpayer (sample)",
+  "jurisdiction": "IN",
+  "tax_year": "2025-26",
+  "regime": "auto",
+  "age": 34,
+  "resident": true,
+  "parents_senior": true,
+  "salary": {
+    "employer": "Acme Tech Pvt Ltd",
+    "gross": 1800000,
+    "basic": 720000,
+    "hra_received": 288000,
+    "professional_tax": 2500,
+    "employee_retirement": 86400,
+    "tax_withheld": 145000
+  },
+  "metro": true,
+  "house_properties": [
+    {
+      "kind": "self_occupied",
+      "loan_interest": 240000,
+      "label": "Home (Bengaluru)"
+    }
+  ],
+  "deductions": {
+    "80D_parents": 30000
+  },
+  "notes": "Bank-derived figures fill interest, dividends, 80C/80D/NPS, rent and advance tax."
+}

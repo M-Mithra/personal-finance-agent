@@ -1,0 +1,20 @@
+{
+  "name": "Synthetic taxpayer (sample)",
+  "jurisdiction": "US",
+  "tax_year": "2025",
+  "filing_status": "single",
+  "age": 31,
+  "salary": {
+    "employer": "Acme Corp",
+    "gross": 82000,
+    "tax_withheld": 8900
+  },
+  "interest_savings": 420,
+  "deductions": {
+    "ira": 7000,
+    "hsa": 2500,
+    "salt": 4100,
+    "charity": 600
+  },
+  "notes": "Matches data/sample/transactions.csv (Acme Corp salary)."
+}

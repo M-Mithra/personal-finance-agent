@@ -1,0 +1,7 @@
+category,amount,tax_deducted,source,reference,date
+salary,1800000,145000,Acme Tech Pvt Ltd (TAN BLRA12345B),26AS Part A,
+interest_savings,9750,0,State Bank of India,AIS SFT-016,
+interest_other,24000,2400,State Bank of India (FD),26AS 194A,
+dividends,4200,0,Infosys Ltd,AIS,
+business,135000,13500,Upwork Global (194J),26AS 194J,
+securities_sale,320000,0,CAMS (mutual fund redemption),AIS SFT-018,2025-11-21

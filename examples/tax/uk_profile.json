@@ -1,0 +1,21 @@
+{
+  "name": "Synthetic taxpayer (sample)",
+  "jurisdiction": "UK",
+  "tax_year": "2026-27",
+  "salary": {
+    "employer": "Acme Ltd",
+    "gross": 65000,
+    "tax_withheld": 13432
+  },
+  "business": {
+    "gross_receipts": 8000,
+    "expenses": 1200,
+    "nature": "freelance design"
+  },
+  "dividends": 2000,
+  "interest_savings": 1400,
+  "deductions": {
+    "pension_relief_at_source": 2400,
+    "gift_aid": 400
+  }
+}
