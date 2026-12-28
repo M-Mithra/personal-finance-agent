@@ -107,3 +107,68 @@ are rejected so a typo can't drop income silently.
 | `deductions` | Code -> amount claimed (India `80C`, `80D_self`, ...; US `mortgage_interest`, `salt`, `charity`, `ira`, `hsa`, ...; UK `pension_relief_at_source`, `gift_aid`) |
 | `rent_paid`, `metro` | India HRA |
 | `payments` | Advance / estimated / self-assessment tax paid, with dates |
+
+## 6. Reading the bank statement like a CA
+
+`tax.classify` tags each transaction with its tax meaning using transparent rules (description,
+merchant, category, direction). The first matching rule wins, and scrutiny tags (foreign remittance,
+crypto) come before deduction tags, so a "Wise transfer for tuition" is a remittance, not an 80C
+tuition fee.
+
+| Group | Tags |
+|---|---|
+| Income | `salary`, `interest_savings`, `interest_other`, `dividend`, `rent_received`, `business_receipt` |
+| Not income | `tax_refund` |
+| Tax paid | `tax_payment` (challan 280, IRS 1040-ES / EFTPS, HMRC Self Assessment) |
+| Deductions | `life_insurance`, `health_insurance`, `ppf`, `elss`, `nps`, `tuition_fee`, `donation`, `rent_paid`, `retirement`, `hsa`, `property_tax`, `state_tax`, `medical` |
+| Needs a document | `home_loan_emi`, `education_loan` |
+| Scrutiny | `cash_withdrawal`, `cash_deposit`, `foreign_remittance`, `crypto` |
+
+`high` confidence means a specific pattern matched in the expected direction; `medium` means only
+the category matched (or the pattern is broad, like pharmacy for medical). Only `high` tags change
+the computation.
+
+`tax.derive.derive_from_bank` folds the tags into the profile, the way a CA would:
+
+- **The taxpayer's figures win.** Bank totals only fill empty fields, each with its transaction ids
+  as evidence.
+- **Only the tax year and the pack's currency count**; the rest is reported, not used.
+- **Document requests instead of guesses**: an EMI mixes principal and interest (needs the lender's
+  certificate / Form 1098); net salary credits are not gross salary (needs Form 16 / W-2 / P60);
+  donations are counted at the common 80G 50% rate and flagged to confirm; rent above Rs 1 lakh
+  needs the landlord's PAN.
+- **Undeclared income is flagged**, never silently added or ignored (freelance receipts, rent
+  received with no let-out property).
+
+| Bank tag | India | US | UK |
+|---|---|---|---|
+| life insurance, PPF, ELSS, tuition | 80C | | |
+| NPS | 80CCD(1B) | | |
+| health insurance | 80D (self) | | |
+| donation | 80G (x 50%) | charity | Gift Aid |
+| retirement | | IRA | relief-at-source pension |
+| HSA | | HSA | |
+| property / state tax | | SALT | |
+| rent paid | HRA / 80GG | | |
+
+## 7. Matching AIS / 26AS, W-2 / 1099, P60
+
+The tax department already knows what employers, banks, brokers and clients reported, and matches it
+against the return automatically. `tax.reported` does that match first. Input is a CSV
+(`category,amount,tax_deducted,source,reference,date`; see `examples/tax/india_ais.csv`).
+
+| Status | Meaning |
+|---|---|
+| `match` | Within 0.5% (minimum 1 unit) |
+| `under_declared` | Reported income is higher than the return: a notice risk (India s.143(1)(a), IRS CP2000) |
+| `over_declared` | Return is higher: fine if the statement is incomplete; check for double counting |
+| `not_in_statement` | Declared but not reported by anyone: keep proof |
+| `unclaimed_credit` / `excess_credit` | Salary tax withheld is higher / lower than claimed |
+| `info` | High-value transaction (cash deposits, remittances): not income, keep the source of funds |
+
+Tax deducted on non-salary income (e.g. TDS on FD interest, 194J on professional fees) and advance
+tax shown in the statement are claimed as credits automatically, with `reported` evidence.
+
+The sample shows the classic catches: FD interest accrued (Rs 24,000) but only Rs 18,000 credited,
+freelance receipts reported under 194J but not declared, and a mutual-fund redemption with no
+capital gain computed.

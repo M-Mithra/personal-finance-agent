@@ -9,6 +9,7 @@ Every repeatable task in this project has a script here. Run them from the repos
 | `build_web.sh` | Builds the React UI (`web/`) into `src/personal_finance_agent/web/static/` with `npm ci` and pinned versions. Run it after changing `web/` and commit the output | Web UI (DEC-033) |
 | `ui_screenshots.mjs` | Drives the running UI in local Chrome through the DevTools protocol (no extra packages): asks a question, opens "Show the work", loads a statement in dark mode, uploads a broken statement via the file picker, and renders a 390px phone view, saving a screenshot of each | Web UI (DEC-033) |
 | `demo_statement_import.sh` | End-to-end demo: import a bank statement and a card statement, show a broken one being located and refused, and ask a question straight from a PDF | Statement import (DEC-032) |
+| `make_tax_samples.py` | Regenerates the synthetic tax samples: `data/sample/tax_india_transactions.csv` (an Indian taxpayer's FY 2025-26 bank account), `examples/tax/india_profile.json`, `india_ais.csv` (AIS / 26AS) and the US and UK profiles. Deterministic; a test checks the committed CSV matches | Tax assistant (DEC-035) |
 
 Related commands that aren't scripts:
 

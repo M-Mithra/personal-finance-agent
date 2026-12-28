@@ -440,6 +440,18 @@ Each decision record should contain:
 - **Consequences:** Packs must be refreshed each budget/finance act; uncertain items (e.g. some 2025 Act section numbers, Finance Act 2026 revised-return window) are marked "verify" in the pack rather than presented as settled. Simplifications are listed in each pack's notes and surfaced as warnings on the computation (e.g. US state tax, AMT, Scottish rates, agricultural-income partial integration are not modelled). Outputs are estimates for preparation and review, carried with a disclaimer.
 - **Related Documentation:** `docs/14_tax_assistant.md`, `src/personal_finance_agent/tax/`, `tests/test_tax_engine.py`
 
+### DEC-035 - Tax Reading of Bank Data and Third-Party Statement Matching
+
+- **Date:** 2026-12-28
+- **Area:** Tax
+- **Status:** DECIDED
+- **Decision:** Tag bank transactions with tax meanings using ordered, transparent rules (`tax/classify.py`) with high/medium confidence; fold only high-confidence tags into the profile (`tax/derive.py`) and only where the profile is silent, recording transaction ids as evidence; turn what bank data can't settle into document requests (EMI split, Form 16 gross salary, 80G share, landlord PAN) and flag possible undeclared income instead of adding or dropping it. Reconcile the profile against AIS / 26AS / W-2 / 1099 / P60 data supplied as CSV (`tax/reported.py`), classifying each item (match, under-declared, over-declared, not in statement, unclaimed/excess credit, info) and claiming reported TDS/advance tax as credits.
+- **Context / Problem:** Bank statements are the data users have, but they mislead a naive reader: credits are net pay, EMIs mix principal and interest, an overseas "tuition" payment is a remittance. Tax departments match returns against third-party reports automatically, and mismatches cause most notices.
+- **Alternatives Considered:** Asking an LLM to classify transactions (rejected: unverifiable and non-deterministic for a filing input); adding every income-like credit to the return (rejected: reimbursements and own transfers would be taxed); ignoring bank data and relying only on the profile (rejected: misses interest, premiums and tax paid that people forget).
+- **Rationale:** A CA reads the bank statement to catch what the client forgot and to ask for the right documents. Doing that with explicit rules keeps every inclusion explainable and every omission visible.
+- **Consequences:** Pattern rules miss unusual descriptions (they go untagged, not mis-tagged, and the user can state figures in the profile). The reported-statement CSV is a simple common format, not the portal's native JSON/PDF, so the user exports or types it.
+- **Related Documentation:** `docs/14_tax_assistant.md` sections 6-7, `scripts/make_tax_samples.py`, `tests/test_tax_classify.py`
+
 ## 5. Decisions by Engineering Area
 
 | Area | Current Status |
@@ -506,6 +518,7 @@ No superseded decisions yet.
 | 2026-12-26 | Statement import: PDF/text bank and card statements parsed, directions resolved (markers, columns, convention, running-balance solving), and reconciled to the cent against every printed balance and total; failures located by page and line; `import` command and statement support in `ask`/`chat`/`check`; `pypdf` optional extra bundled into the skill; synthetic statement generator and committed sample PDFs. | Let users analyze the statements they actually have without trusting unverified extraction. | DEC-032 |
 | 2026-12-26 | Local web UI: `personal-finance-agent serve` with a stdlib JSON API (dataset, upload, verified month overview, ask) and a React + TypeScript app (data rail with statement receipt, overview with verified charts, ask panel with proof trail and "Show the work"); local-only protections; committed build; API tests and a DevTools-driven screenshot script. | Let the agent be used and tested as a person would, with its verification visible. | DEC-033 |
 | 2026-12-28 | Tax engine: versioned JSON rule packs (IN 2025-26/2026-27, US 2025/2026, UK 2025-26/2026-27, AU 2025-26/2026-27, generic template), taxpayer profile with field-level evidence, India/US/UK/generic engines, regime comparison with old-regime break-even, and independent verification; 39 hand-computed tests. | Let the agent do a chartered accountant's computation for any country, with every figure traceable and rechecked. | DEC-034 |
+| 2026-12-28 | Tax reading of bank data (rules-based tagging, profile derivation with evidence, document requests, undeclared-income flags) and AIS/26AS/W-2/1099/P60 reconciliation with automatic TDS credits; synthetic Indian taxpayer sample (FY 2025-26 bank CSV, profile, AIS) plus US/UK profiles. | Catch what a client forgets and what the tax department will match, before filing. | DEC-035 |
 
 ## 8. Future Decision Areas
 
