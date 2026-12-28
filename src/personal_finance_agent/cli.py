@@ -7,6 +7,7 @@ Usage::
     personal-finance-agent check --csv my.csv
     personal-finance-agent tax --profile me.json --csv bank.csv
     personal-finance-agent ask "Old or new regime?" --profile me.json --csv bank.csv
+    personal-finance-agent mcp --csv my.csv           # MCP server for Claude Desktop, Cursor, ...
 
 Without ``--provider`` the deterministic agent answers (no model, no network).
 With ``--provider ollama|gemini`` the experimental LLM loop (DEC-023) answers;
@@ -453,6 +454,29 @@ def _cmd_import(args: argparse.Namespace) -> int:
     return EXIT_OK if result.reconciliation.ok else EXIT_UNVERIFIED
 
 
+def _cmd_mcp(args: argparse.Namespace) -> int:
+    from .mcp_server import ServerState, serve
+    from .web.tax_api import TaxInputError, read_inputs_files
+
+    report = load_transactions(args.csv, StatementOptions.from_args(args))
+    name = "Sample data" if report.is_sample else report.path.name
+    roots = []
+    for raw in [".", *(args.root or [])]:
+        root = Path(raw).expanduser().resolve()
+        if not root.is_dir():
+            raise CLIError(f"--root {raw}: not a folder")
+        roots.append(root)
+    state = ServerState(args.config, report, name, tuple(dict.fromkeys(roots)))
+    try:
+        state.set_tax(read_inputs_files(args.profile, args.reported, args.today))
+    except TaxInputError as exc:
+        raise CLIError(str(exc)) from exc
+    try:
+        return serve(state)
+    except KeyboardInterrupt:
+        return EXIT_OK
+
+
 def _cmd_serve(args: argparse.Namespace) -> int:
     from .web.server import STATIC_DIR, AppState, create_server
 
@@ -576,6 +600,14 @@ def _build_parser() -> argparse.ArgumentParser:
     add_agent_args(serve)
     add_tax_context_args(serve)
     serve.set_defaults(handler=_cmd_serve)
+
+    mcp = sub.add_parser("mcp", help="run an MCP server on stdin/stdout (Claude Desktop, Cursor, ...)")
+    mcp.add_argument("--root", action="append", default=None, metavar="DIR",
+                     help="also allow load_data / tax_report to read files in DIR (repeatable; "
+                          "the working directory is always allowed)")
+    add_data_args(mcp)
+    add_tax_context_args(mcp)
+    mcp.set_defaults(handler=_cmd_mcp)
 
     register_tax(sub, add_statement_args, _cmd_tax)
     return parser

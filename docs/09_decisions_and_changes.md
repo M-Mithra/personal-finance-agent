@@ -476,6 +476,18 @@ Each decision record should contain:
 - **Consequences:** DEC-008 is partially superseded (tax computation and preparation now allowed; filing still excluded). SR-003 is amended accordingly. AR-016 still holds for the spending agent: it does not silently extend into tax; the separate advisor answers only questions that are about tax.
 - **Related Documentation:** `docs/14_tax_assistant.md` sections 12-16, `docs/02_requirements.md` (SR-003), `tests/test_tax_advisor.py`
 
+### DEC-038 - MCP Server Instead of a LangChain Dependency
+
+- **Date:** 2026-12-28
+- **Area:** Integration / Distribution
+- **Status:** DECIDED
+- **Decision:** Expose the verified tools through a Model Context Protocol server (`mcp_server.py`, `personal-finance-agent mcp`). It is written with the standard library only: JSON-RPC 2.0 over stdio, protocol versions 2025-06-18 / 2025-03-26 / 2024-11-05. It offers seven read-only tools (`load_data`, `dataset_summary`, `month_overview`, `ask`, `tax_packs`, `tax_starter_profile`, `tax_report`) built on the already-tested overview, agent and tax-report code. File reads are limited to the working directory and `--root` folders, with paths and symlinks resolved first. `ask` always uses the deterministic agent. The `initialize` instructions tell the client's model to quote figures as returned, to present tax results as estimates for professional review, and that results reach its model.
+- **Context / Problem:** The user asked whether LangChain is used. It isn't (DEC-019, DEC-023), but LangChain / LangGraph users, Claude Desktop, Claude Code and Cursor should be able to use the agent.
+- **Alternatives Considered:** A LangChain dependency or tool wrappers in the core (rejected: breaks the zero-dependency core and DEC-019, and serves one framework only); an optional `[langchain]` extra (deferred: `langchain-mcp-adapters` already turns MCP tools into LangChain tools); the official `mcp` Python SDK as a runtime dependency (rejected for the same reason; it is used as the *client* in `scripts/mcp_sdk_check.py` to prove compatibility); exposing the five raw analytical tools (rejected: they take `Period` objects and transaction sequences, while the overview and agent already return verified, serialisable results); HTTP transport (deferred: stdio is what desktop clients launch, and it avoids a network listener).
+- **Rationale:** One small server reaches every MCP client and framework while computation and verification stay in this project's code. The model only chooses tools and phrases answers.
+- **Consequences:** Tool results are sent to the client's model, which may be a cloud model; this is documented, and stated in the server instructions. The server is a second distribution channel alongside the skill. Future work: MCP resources (the workpaper), prompts, and HTTP transport.
+- **Related Documentation:** `docs/15_mcp_server.md`, `tests/test_mcp_server.py`, `scripts/mcp_sdk_check.py`
+
 ## 5. Decisions by Engineering Area
 
 | Area | Current Status |
@@ -508,6 +520,7 @@ Each decision record should contain:
 | Security / Privacy | Initial principles decided; implementation TBD |
 | Multi-Agent Architecture | Future consideration; not part of the MVP |
 | Tax | Rule-pack tax engine for IN/US/UK plus a generic engine for any country, with independent verification (DEC-034) |
+| Integration | MCP server over stdio for Claude Desktop, Claude Code, Cursor and LangChain/LangGraph; no framework dependency (DEC-038) |
 
 TBD items are not decisions. They remain open until a later requirement, implementation result, or evaluation establishes a justified choice.
 
@@ -548,6 +561,7 @@ TBD items are not decisions. They remain open until a later requirement, impleme
 | 2026-12-28 | Tax compliance: ITR/1040/SA form selection with ruled-out reasons and mandatory-filing tests, dated deadlines, advance-tax plans with s.234B/234C interest (US safe harbor, UK payments on account), severity-ranked compliance flags, and a planner whose savings are exact recomputations with deadlines. | Cover the rest of a CA's pre-filing work: form, dates, interest, risks, and legal savings. | DEC-036 |
 | 2026-12-28 | Tax advisor and CLI: full CA review (`build_tax_report`) with a markdown workpaper, tax intents answered through the agent lifecycle (`answer_tax`, execution mode `tax`), routing in `ask`/`chat`, `personal-finance-agent tax` with sections, `packs` and `init`; scope extended by DEC-037; skill instructions updated; `scripts/demo_tax.sh`. Deterministic eval unchanged (9 pass / 0 fail / 19 review). | Let people use the agent while filing returns, with the same verification guarantees as spending answers. | DEC-037 |
 | 2026-12-28 | Web Tax tab: `/api/tax/packs`, `/starter`, `/inputs`, `/sample`, `/report` (`web/tax_api.py`, inputs in memory only, Origin-checked, 1 MB cap); React Tax view with quick fields and JSON profile, statement CSV, as-of date, the full review and workpaper/JSON downloads; Ask uses the tax inputs; `serve --profile/--reported/--today` pre-fills; `parse_reported` for CSV text; screenshot script covers the tab. | Make the tax assistant usable without the command line. | DEC-033, DEC-037 |
+| 2026-12-28 | MCP server: `personal-finance-agent mcp` (stdlib JSON-RPC over stdio), seven read-only tools over the verified overview, agent and tax report, file access limited to allowed roots, 19 tests, `scripts/mcp_sdk_check.py` against the official SDK client, `docs/15_mcp_server.md`. | Let MCP clients and LangChain/LangGraph agents use the verified tools without adding a framework. | DEC-038 |
 
 ## 8. Future Decision Areas
 

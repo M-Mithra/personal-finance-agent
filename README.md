@@ -115,6 +115,17 @@ uv run personal-finance-agent ask "Old or new regime?" --profile me.json --csv b
 
 It computes the tax under every filing position (India old vs new regime, US standard vs itemized), verifies each computation independently, and reports the return form, deadlines, advance-tax interest (s.234B/234C), mismatches with the AIS, compliance flags (cash deposits, LRS TCS, crypto, rent TDS) and savings, each saving an exact recomputation. Every rate comes from a dated, sourced JSON rule pack: India FY 2025-26 and tax year 2026-27 (Income-tax Act, 2025), US 2025/2026 (incl. OBBBA), UK 2025-26/2026-27, Australia, and a template for any other country. `-o workpaper.md` writes a reviewable workpaper. Estimates for preparation, not tax advice; it never files or pays anything. Details: [docs/14_tax_assistant.md](docs/14_tax_assistant.md). Try it with `bash scripts/demo_tax.sh`.
 
+### MCP server (Claude Desktop, Cursor, LangChain)
+
+`mcp` runs a Model Context Protocol server, so any MCP client can use the verified tools: load a CSV or PDF statement, get a verified month overview, ask the agent, or prepare a tax return. Add it to Claude Desktop (`claude_desktop_config.json`):
+
+```json
+{"mcpServers": {"personal-finance-agent": {"command": "uv",
+  "args": ["--directory", "/ABSOLUTE/PATH/TO/personal-finance-agent", "run", "personal-finance-agent", "mcp"]}}}
+```
+
+LangChain / LangGraph agents get the same tools through `langchain-mcp-adapters`; there is no LangChain dependency here. Files are read only from the folders you allow (`--root`), nothing is filed or sent, and tool results go to the client's model, so a cloud model sees your figures. Details: [docs/15_mcp_server.md](docs/15_mcp_server.md).
+
 ## Architecture
 
 The project is built in slices, from deterministic foundation to experimental LLM integration:
@@ -175,6 +186,7 @@ The project is built in slices, from deterministic foundation to experimental LL
 | PDF statement import with reconciliation | Implemented and tested on synthetic statements; not yet tried on real bank PDFs |
 | Local web UI (`serve`) | Implemented; API tested, UI checked by screenshots at desktop and phone sizes |
 | Tax assistant (IN / US / UK / generic rule packs) | Implemented; engines tested against hand-computed examples, every computation independently re-verified; not a substitute for professional review |
+| MCP server (stdio; Claude Desktop, Claude Code, Cursor, LangChain via adapters) | Implemented; tested in-process, as a subprocess and with the official MCP SDK client |
 | LLM-driven execution loop (DEC-023) | Implemented and tested |
 | DEC-023 decision status | **PROPOSED / provisional-experimental** |
 | Qwen3:1.7B via Ollama | Provisional MVP candidate |
@@ -234,12 +246,13 @@ Detailed documentation is in the `docs/` directory:
 - `docs/06_implementation.md` — Implementation slices, module mapping, development workflow
 - `docs/07_testing_and_evaluation.md` — Testing strategy, evaluation phases, LLM-loop test evidence
 - `docs/08_deployment_and_operations.md` — Deployment and operations approach
-- `docs/09_decisions_and_changes.md` — Engineering decision log (DEC-001 through DEC-037)
+- `docs/09_decisions_and_changes.md` — Engineering decision log (DEC-001 through DEC-038)
 - `docs/10_llm_integration_design.md` — LLM integration architecture and boundary design
 - `docs/11_local_llm_integration.md` — Local LLM experiments, Qwen3 results, live verification
 - `docs/12_statement_import.md` — PDF statement import and self-reconciliation
 - `docs/13_web_ui.md` — local web UI: architecture, API, security
 - `docs/14_tax_assistant.md` — tax assistant: rule packs, engines, verification, bank reading, AIS matching, forms, deadlines, planning
+- `docs/15_mcp_server.md` — MCP server: setup for Claude Desktop, Claude Code, Cursor and LangChain, tools, safety
 - `scripts/README.md` — every script and what it does
 
 ## Project Philosophy
