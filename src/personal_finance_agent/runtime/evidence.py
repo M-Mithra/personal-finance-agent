@@ -29,7 +29,10 @@ __all__ = [
     "changes_between",
     "combined_total",
     "derived_figures",
+    "matching_categories",
     "matching_merchants",
+    "named_amounts",
+    "named_change",
     "missing_periods",
     "unmatched_names",
     "results_by_period",
@@ -203,13 +206,13 @@ def derived_figures(state: AgentState) -> list[Decimal]:
     merchant_results = verified_results(state, "merchant_analysis")
     for result in merchant_results:
         figures.append(result.unattributed_amount)
-    if state.subject:
-        subtotals = [
-            sum((entry.total for entry in matching_merchants(result, state.subject)), Decimal("0"))
-            for result in results_by_period(state, "merchant_analysis")
-        ]
-        figures.extend(subtotals)
+    subtotals = [amount for _, amount in named_amounts(state)]
+    figures.extend(subtotals)
+    if len(subtotals) > 1:
         figures.append(sum(subtotals, Decimal("0")))
+    change = named_change(state)
+    if change is not None:
+        figures.append(abs(change[2]))
 
     for comparison in verified_results(state, "period_comparison"):
         figures.append(abs(comparison.absolute_difference))
@@ -217,3 +220,53 @@ def derived_figures(state: AgentState) -> list[Decimal]:
             for change in changes_between(state, comparison, action_name):
                 figures.extend((change.amount, abs(change.amount)))
     return figures
+
+
+def matching_categories(result: CategoryAnalysis, word: str, category: str) -> tuple[list, bool]:
+    """Entries for a category the user named, and whether it had to be mapped.
+
+    The word the user typed wins over the category it usually stands for.
+    """
+
+    def find(name: str) -> list:
+        pattern = re.compile(rf"\b{re.escape(name)}\b", re.IGNORECASE)
+        return [entry for entry in result.category_totals if pattern.search(entry.category)]
+
+    found = find(word)
+    if found or category == word:
+        return found, False
+    return find(category), True
+
+
+def named_amounts(state: AgentState) -> list[tuple[object, Decimal]]:
+    """Per period, what was spent on the merchant or categories the user named.
+
+    Periods without any recorded spending are left out: they are missing data,
+    not zero.
+    """
+    if state.subject:
+        return [
+            (result, sum((e.total for e in matching_merchants(result, state.subject)), Decimal("0")))
+            for result in results_by_period(state, "merchant_analysis")
+            if result.status is ResultStatus.SUCCESS
+        ]
+    if not state.categories:
+        return []
+    amounts = []
+    for result in results_by_period(state, "category_analysis"):
+        if result.status is not ResultStatus.SUCCESS:
+            continue
+        entries = dict.fromkeys(
+            entry for word, name in state.categories for entry in matching_categories(result, word, name)[0]
+        )
+        amounts.append((result, sum((entry.total for entry in entries), Decimal("0"))))
+    return amounts
+
+
+def named_change(state: AgentState) -> tuple[object, object, Decimal] | None:
+    """``(earlier, later, change)`` for the named merchant or category."""
+    amounts = sorted(named_amounts(state), key=lambda item: item[0].period.start)
+    if len(amounts) != 2 or amounts[0][0].currency != amounts[1][0].currency:
+        return None
+    (before, old), (after, new) = amounts
+    return before, after, new - old

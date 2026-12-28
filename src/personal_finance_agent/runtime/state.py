@@ -57,6 +57,8 @@ class Intent(StrEnum):
     TAX_SAVING = "tax_saving"
     TAX_DEDUCTIONS = "tax_deductions"
     TAX_DOCUMENTS = "tax_documents"
+    # Whole-data review (answered by personal_finance_agent.checkup).
+    MONEY_CHECKUP = "money_checkup"
     UNSUPPORTED = "unsupported"
     AMBIGUOUS = "ambiguous"
 
@@ -180,6 +182,7 @@ class AgentState:
     categories: tuple[tuple[str, str], ...] = ()
     limit: int | None = None
     explain: bool = False
+    compare: bool = False
     # Labels of the months that have transactions, oldest first.
     data_months: tuple[str, ...] = ()
     plan: list[Action] = field(default_factory=list)

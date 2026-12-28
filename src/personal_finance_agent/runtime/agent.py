@@ -37,7 +37,7 @@ from .state import (
     VerificationRecord,
 )
 from .tools import ToolError, execute_tool
-from .understanding import apply_understanding, default_year_for, understand
+from .understanding import apply_understanding, default_year_for, merchants_in, understand
 from ..observability import track_execution
 
 if TYPE_CHECKING:
@@ -144,7 +144,7 @@ def _run_lifecycle(
     state.record(TrajectoryStage.RECEIVED, f"received request: {request!r}")
 
     # 1. Understand.
-    understanding = understand(request, default_year_for(transactions))
+    understanding = understand(request, default_year_for(transactions), merchants_in(transactions))
     state.record(TrajectoryStage.UNDERSTAND, "understand request",
                  intent=understanding.intent.value,
                  intent_status=understanding.intent_status.value,

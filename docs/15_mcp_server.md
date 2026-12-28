@@ -72,6 +72,7 @@ tools = await client.get_tools()   # LangChain tools, usable in any LangGraph ag
 |---|---|---|
 | `load_data` | Load a CSV, or a PDF/text statement (only if it reconciles), or `sample: spending \| tax_india` | Paths must be inside an allowed folder. A statement that doesn't reconcile is refused with the first failing check |
 | `dataset_summary` | Source, counts, date range, months, currency, monthly spending, rejected rows, statement reconciliation, whether tax inputs are loaded | |
+| `money_checkup` | Income, spending and savings rate per month, regular payments, price changes, possible double charges | Whole dataset, main currency; carries `trust` |
 | `month_overview` | Verified month: total with the change from the previous month, categories, merchants, largest expenses, income | Same as the web overview; each block carries its trust |
 | `ask` | The deterministic agent: spending questions, and tax questions once tax inputs exist | Returns status, verification and evidence. Investment, credit and loan advice is declined |
 | `tax_packs` | Rule packs with law, verification date, status and sources | |

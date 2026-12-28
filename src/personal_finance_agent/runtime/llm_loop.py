@@ -63,7 +63,7 @@ from .state import (
     VerificationRecord,
 )
 from .tools import ToolError, execute_tool, TOOLS
-from .understanding import apply_understanding, default_year_for, understand
+from .understanding import apply_understanding, default_year_for, merchants_in, understand
 from ..observability import track_execution
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -1037,7 +1037,7 @@ def _run_llm_lifecycle(
     """The bounded LLM loop body; mutates and returns ``state``."""
 
     # --- Stage 1: understanding ----------------------------------------------
-    understanding = understand(request, default_year_for(transactions))
+    understanding = understand(request, default_year_for(transactions), merchants_in(transactions))
     apply_understanding(state, understanding, transactions)
     state.record(TrajectoryStage.UNDERSTAND, f"understand: {understanding.detail}")
 

@@ -500,6 +500,30 @@ Each decision record should contain:
 - **Consequences:** `runtime/evidence.py` derives a few figures from verified results: sums over distinct months, and changes that must add up to the verified total change. The grounding gate accepts them. Verification is now matched to each result rather than to the tool name, so one verified month cannot vouch for another. The evaluation runner accepts a clarifying question when a case supplies an invalid argument on purpose; before, EVAL-025 could pass only by ignoring the invalid number. Automatic results are unchanged (9 pass, 0 fail, 19 need review) because those 19 cases always go to a reviewer. Known limits: comparisons and largest-expense lists cannot be filtered by merchant or category (the reply says so); names are found only after "at" or "on"; in the model-driven loop the model writes the reply, so completeness is not enforced there.
 - **Related Documentation:** `tests/test_answer_completeness.py`, `src/personal_finance_agent/runtime/evidence.py`
 
+### DEC-040 - Blind Evaluation, and Asking Instead of Guessing
+
+- **Date:** 2026-12-28
+- **Area:** Evaluation / Agent Runtime
+- **Status:** DECIDED
+- **Decision:** Measure the deterministic agent on generated data and wording it was not built around (`eval/blind.py`), and report wrong answers separately from declined ones. In the agent: merchants from the user's own data are recognised in any wording; a named shop or category can be compared between two months; and when a question about a total holds a word the agent cannot place, it asks instead of giving the overall total.
+- **Context / Problem:** After DEC-039 the 28 catalogued cases could no longer show whether the agent generalises. The first blind run found 6.1% wrong answers, and adding wordings alone raised that to 8.1% on the next unseen set: understanding more phrasings also meant guessing more.
+- **Alternatives Considered:** More catalogue cases (kept as a regression check, but they invite tuning); an LLM as judge (rejected: expected answers can be computed exactly); more patterns without a safety net (rejected on the evidence above).
+- **Rationale:** For money, "I'm not sure what you mean" costs far less than a confident wrong figure.
+- **Consequences:** On the final unseen set: 82.6% correct, 15.6% no answer, 1.8% wrong (`main` before: 18.5% / 53.0% / 28.4%). Limits are listed in `docs/07_testing_and_evaluation.md` section 34.13. Replaces the DEC-039 limits on names after "at" or "on" and on comparisons by shop or category; largest-expense lists still cannot be filtered.
+- **Related Documentation:** `eval/blind.py`, `tests/test_blind_evaluation.py`
+
+### DEC-041 - Money Check-up
+
+- **Date:** 2026-12-28
+- **Area:** Analytics
+- **Status:** DECIDED
+- **Decision:** Add a rule-based review of the whole dataset (`checkup.py`): monthly cash flow and savings rate, regular payments with their yearly cost, price changes, and possible double charges. Available as `personal-finance-agent checkup`, through `ask` (which the web UI uses) and as the MCP tool `money_checkup`.
+- **Context / Problem:** The agent explained past spending but did not look for what an adviser checks first: what is left each month, what is committed, and what looks wrong.
+- **Alternatives Considered:** Statistical anomaly detection (rejected: hard to explain or verify on a few months of data); cancellation or budgeting advice (rejected: DEC-008); treating any monthly payee as a subscription (rejected: groceries and books would qualify).
+- **Rationale:** Each rule fits in one sentence and each finding lists its transactions, so it can be re-tested. Rules prefer missing a case to raising a false one.
+- **Consequences:** `verify_checkup` recomputes totals separately and re-tests each finding; it does not prove that no finding was missed. Two payments alone are called "possible". Bills whose amount varies every month are not listed. A month with income but no recorded spending gets no savings rate. Tested on synthetic data only.
+- **Related Documentation:** `tests/test_checkup.py`
+
 ## 5. Decisions by Engineering Area
 
 | Area | Current Status |
@@ -575,6 +599,8 @@ TBD items are not decisions. They remain open until a later requirement, impleme
 | 2026-12-28 | Web Tax tab: `/api/tax/packs`, `/starter`, `/inputs`, `/sample`, `/report` (`web/tax_api.py`, inputs in memory only, Origin-checked, 1 MB cap); React Tax view with quick fields and JSON profile, statement CSV, as-of date, the full review and workpaper/JSON downloads; Ask uses the tax inputs; `serve --profile/--reported/--today` pre-fills; `parse_reported` for CSV text; screenshot script covers the tab. | Make the tax assistant usable without the command line. | DEC-033, DEC-037 |
 | 2026-12-28 | MCP server: `personal-finance-agent mcp` (stdlib JSON-RPC over stdio), seven read-only tools over the verified overview, agent and tax report, file access limited to allowed roots, 19 tests, `scripts/mcp_sdk_check.py` against the official SDK client, `docs/15_mcp_server.md`. | Let MCP clients and LangChain/LangGraph agents use the verified tools without adding a framework. | DEC-038 |
 | 2026-12-28 | Complete answers: multi-month totals and ranges, explained changes, named merchants and categories, requested counts, no comparison with a month that has no data, clarifying questions for invalid numbers and months; runner accepts rejection of deliberately invalid arguments; 28 tests in `tests/test_answer_completeness.py`. | Seven of the 19 hand-reviewed evaluation replies failed. | DEC-039 |
+| 2026-12-28 | Blind evaluation (four wording sets, random data, independent answers) and the agent faults it found: known merchants in any wording, comparisons by shop or category, questions back for words it cannot place. | Check that the DEC-039 fixes hold beyond the 28 known questions. | DEC-040 |
+| 2026-12-28 | Money check-up: cash flow and savings rate, regular payments, price changes, possible double charges, with independent verification; CLI, `ask` and MCP. | Cover what an adviser looks at first. | DEC-041 |
 
 ## 8. Future Decision Areas
 
