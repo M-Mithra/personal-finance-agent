@@ -228,6 +228,18 @@ def reconcile_reported(profile: TaxProfile, items: list[ReportedItem]) -> Report
     paid_rows = [i for i in items if i.category in ("advance_tax", "self_assessment_tax")]
     new_payments = list(profile.payments)
     credits = ZERO
+    undeclared = {row.item for row in result.rows if row.status == "under_declared" and row.declared == 0}
+    category_item = {"interest_savings": "Interest", "interest_other": "Interest", "interest": "Interest",
+                     "dividends": "Dividends", "rent": "Rent received", "business": "Business / professional receipts",
+                     "securities_sale": "Sale of shares / mutual funds", "property_sale": "Sale of immovable property"}
+    held = [i for i in other_tds if category_item.get(i.category) in undeclared]
+    other_tds = [i for i in other_tds if i not in held]
+    if held:
+        amount = sum((i.tax_deducted for i in held), ZERO)
+        result.notes.append(f"TDS of {amount} relates to income not yet declared "
+                            f"({', '.join(sorted({category_item[i.category] for i in held}))}); it is not claimed. "
+                            "Declare the income and the credit follows: claiming TDS without the income makes the "
+                            "CPC disallow the credit or add the income.")
     if other_tds and not any(p.kind == "tds" for p in profile.payments):
         for item in other_tds:
             new_payments.append(Payment(item.date, item.tax_deducted, "tds",

@@ -403,6 +403,30 @@
       "monthly_pct": 1,
       "advance_tax_threshold": 10000,
       "advance_tax_shortfall_pct": 90
+    },
+    "compliance": {
+      "sft_cash_deposit_savings": 1000000,
+      "cash_receipt_269st": 200000,
+      "cash_withdrawal_194n_nonfiler": 2000000,
+      "lrs_tcs_threshold": 1000000,
+      "lrs_tcs_pct": 20,
+      "lrs_tcs_education_medical_pct": 5,
+      "rent_194ib_monthly": 50000,
+      "rent_194ib_pct": 2,
+      "vda_rate_pct": 30,
+      "vda_tds_pct": 1,
+      "must_file": {
+        "electricity": 100000,
+        "foreign_travel": 200000,
+        "current_account_deposits": 10000000,
+        "savings_deposits": 5000000,
+        "tds_tcs": 25000,
+        "tds_tcs_senior": 50000
+      },
+      "itr1_income_limit": 5000000,
+      "itr1_ltcg_112a_limit": 125000,
+      "itr1_max_houses": 2,
+      "ltcg_112a_exemption": 125000
     }
   }
 }

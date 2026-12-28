@@ -134,6 +134,7 @@
     "payments_on_account": {
       "min_liability": 1000,
       "collected_at_source_pct": 80
-    }
+    },
+    "isa_allowance": 20000
   }
 }

@@ -172,3 +172,70 @@ tax shown in the statement are claimed as credits automatically, with `reported`
 The sample shows the classic catches: FD interest accrued (Rs 24,000) but only Rs 18,000 credited,
 freelance receipts reported under 194J but not declared, and a mutual-fund redemption with no
 capital gain computed.
+
+## 8. Which return to file
+
+`tax.forms.recommend_forms` picks the form and lists the schedules, with the reason each simpler form
+was ruled out.
+
+- **India** (AY 2026-27 rules): ITR-1 for resident individuals with salary, up to two house
+  properties, other-source income and s.112A gains up to Rs 1.25 lakh, total income up to Rs 50 lakh;
+  ITR-4 for presumptive income (44AD/44ADA) with nothing that disqualifies ITR-1; ITR-3 for business
+  income from books (or presumptive plus capital gains); ITR-2 otherwise. Schedules: CG, VDA, FA/FSI/TR,
+  AL (income above Rs 50 lakh), Form 10-IEA (old regime with business income). It also states
+  whether filing is **mandatory** even below the exemption limit (seventh proviso to s.139(1):
+  electricity above Rs 1 lakh, TDS/TCS of Rs 25,000 or more, foreign assets), or needed to claim a refund
+  or carry a loss forward.
+- **US**: Form 1040 plus every schedule its lines need (B, C, SE, D/8949, E, 1, 2, A, 1-A, 8995, 8889,
+  8812, 8959, 8960; FBAR and 8938 for foreign accounts).
+- **UK**: whether Self Assessment is needed at all (trading or property income above £1,000,
+  dividends or savings interest above £10,000, chargeable gains), and which pages.
+
+Income found in the bank or the AIS but not yet declared adds a **caveat** saying how the form
+changes once it is declared.
+
+## 9. Deadlines and advance tax
+
+`tax.compliance.deadline_status` dates every deadline in the pack relative to today (`passed`,
+`due_soon` within 30 days, `upcoming`). For AY 2026-27 the belated / free-revision deadline is
+**31 December 2026**.
+
+`tax.advance.advance_tax_plan`:
+
+- **India**: advance tax is due if tax after TDS/TCS is Rs 10,000 or more: 15/45/75/100% by 15 June,
+  15 September, 15 December and 15 March (presumptive taxpayers pay everything by 15 March). Interest
+  u/s 234C is 1% a month on each installment shortfall (3 months, 1 for March; none for June/September
+  if at least 12%/36% was paid). Interest u/s 234B is 1% a month on the shortfall from 1 April until the
+  return is filed, when less than 90% was paid. Amounts are rounded down to Rs 100 (Rule 119A).
+- **US**: the safe harbor is the smaller of 90% of this year's tax or 100% (110% above $150,000 AGI) of
+  last year's, in four installments, with a note on the Form 2210 penalty.
+- **UK**: payments on account (50% on 31 January and 31 July) unless the Self Assessment liability is
+  under £1,000 or at least 80% was collected at source.
+
+## 10. Compliance flags
+
+`tax.compliance.compliance_flags` lists what a CA would raise, by severity, each with the rule, the
+transactions involved and an action. These are reporting obligations to meet, not ways around them.
+
+| Severity | Examples |
+|---|---|
+| critical | Receipts that look like undeclared business or freelance income |
+| high | India: cash deposits of Rs 10 lakh or more (SFT), LRS remittances above Rs 10 lakh (20% TCS), crypto (30%, Schedule VDA), rent above Rs 50,000 a month (you must deduct TDS u/s 194-IB). US: repeated cash deposits just under $10,000 (structuring is a crime even with legal money), digital assets. UK: cryptoasset disposals |
+| medium | Single cash deposits of Rs 2 lakh or more (s.269ST), rent with no HRA (80GG), foreign accounts (FBAR), income in the UK 60% band, computation warnings |
+| info | Remittances under the TCS threshold (Schedule FA if they bought assets), refund interest (s.244A), US cash deposits over $10,000 (routine CTR) |
+
+## 11. Planning: legal ways to pay less
+
+`tax.planner.plan_tax` suggests only what it can put an exact number on: each saving comes from
+rerunning the whole computation with the change applied, under whichever regime is cheapest afterwards,
+so rebates, surcharge thresholds, tapers and regime flips are all captured.
+
+| Jurisdiction | Suggestions |
+|---|---|
+| India | Top up 80C, 80CCD(1B), 80D (self / parents); restructure salary for employer NPS (80CCD(2), works in the new regime); declare freelance receipts under s.44ADA (shows the extra tax both ways); s.112A harvesting idea |
+| US | Traditional IRA and HSA (until the filing deadline), 401(k) deferrals, 0% capital-gain harvesting room, bunching charitable gifts |
+| UK | Pension contributions to restore the personal allowance (the 60% band), higher-rate pension relief, ISA idea |
+
+Each suggestion has a **deadline**. After it passes (e.g. 31 March for Indian investments, 15 April
+for US IRA/HSA contributions), the suggestion moves to **missed**, so the user sees what it would have
+saved and acts on it in the current year.

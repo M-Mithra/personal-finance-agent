@@ -80,6 +80,7 @@ TAGS: dict[str, str] = {
     "cash_deposit": "Cash deposit",
     "foreign_remittance": "Foreign remittance",
     "crypto": "Crypto exchange transfer",
+    "electricity": "Electricity bill",
 }
 
 # Order matters: the first matching rule wins, so specific rules come first.
@@ -131,6 +132,8 @@ RULES: tuple[TagRule, ...] = (
     TagRule("medical", r"\b(pharmacy|hospital|clinic|doctor|dental|dentist|medical|physician|diagnostic|"
                        r"apollo|medplus|cvs|walgreens)\b", OUTFLOW, confidence="medium",
             categories=("health", "medical", "healthcare"), exclude=r"\b(gym|fitness|yoga|spa)\b"),
+    TagRule("electricity", r"\b(electricity|power bill|bescom|msedcl|tata power|adani electricity|bses|tneb|"
+                           r"kseb|cesc|tsspdcl|uppcl)\b", OUTFLOW, jurisdictions=("IN",)),
     TagRule("cash_withdrawal", r"\b(atm|cash withdrawal|cash wdl|cwdr|cash w/d)\b", OUTFLOW),
     TagRule("cash_deposit", r"\b(cash deposit|cash dep|by cash|cdm)\b", INFLOW),
 )
