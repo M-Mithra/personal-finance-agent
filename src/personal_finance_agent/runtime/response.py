@@ -8,7 +8,6 @@ a verified analytical result, or is one of the few figures derived from them in
 
 from __future__ import annotations
 
-import re
 from decimal import Decimal
 
 from ..models import (
@@ -25,8 +24,11 @@ from .evidence import (
     Change,
     changes_between,
     combined_total,
+    matching_categories,
     matching_merchants,
     missing_periods,
+    named_amounts,
+    named_change,
     results_by_period,
     unmatched_names,
     verified_results,
@@ -149,14 +151,7 @@ def _describe_one_category(
     result: CategoryAnalysis, word: str, category: str, label: str
 ) -> str:
     """Answer for a category the user named, saying so if it was mapped."""
-
-    def find(name: str):
-        pattern = re.compile(rf"\b{re.escape(name)}\b", re.IGNORECASE)
-        return [entry for entry in result.category_totals if pattern.search(entry.category)]
-
-    found, mapped = find(word), False
-    if not found and category != word:
-        found, mapped = find(category), True
+    found, mapped = matching_categories(result, word, category)
     if not found:
         return f"You had no spending recorded under {category.capitalize()} in {label}."
     listed = _join(
@@ -396,33 +391,44 @@ def generate_response(state: AgentState) -> str:
 
 
 def _describe_combined(state: AgentState, results: list[object]) -> list[str]:
-    """The total over every requested month that has spending."""
+    """The change or total over the requested months that have spending."""
+    if state.compare:
+        change = named_change(state)
+        if change is None:
+            return []
+        before, after, amount = change
+        name = state.subject or _join([category.capitalize() for _, category in state.categories])
+        labels = f"from {_period_label(before.period)} to {_period_label(after.period)}"
+        if not amount:
+            return [f"Spending on {name} did not change {labels}."]
+        verb = "increased" if amount > 0 else "decreased"
+        return [f"Spending on {name} {verb} by {_format_amount(abs(amount), after.currency)} {labels}."]
     if state.intent is Intent.SPENDING_SUMMARY:
         total = combined_total(results)
         lead = "You spent {amount} in {months} combined."
         used = [result for result in results if result.status is ResultStatus.SUCCESS]
     elif state.intent is Intent.MERCHANT_ANALYSIS and state.subject:
-        used = [result for result in results if matching_merchants(result, state.subject)]
-        same_currency = len({result.currency for result in used}) == 1
-        total = (
-            sum(
-                (
-                    entry.total
-                    for result in used
-                    for entry in matching_merchants(result, state.subject)
-                ),
-                Decimal("0"),
-            )
-            if len(used) > 1 and same_currency
-            else None
-        )
+        used, total = _named_total(state)
         lead = f'You spent {{amount}} under "{state.subject}" in {{months}} combined.'
+    elif state.intent is Intent.CATEGORY_ANALYSIS and state.categories:
+        used, total = _named_total(state)
+        names = _join([category.capitalize() for _, category in state.categories])
+        lead = f"You spent {{amount}} on {names} in {{months}} combined."
     else:
         return []
     if total is None:
         return []
     months = _join([_period_label(result.period) for result in used])
     return [lead.format(amount=_format_amount(total, used[0].currency), months=months)]
+
+
+def _named_total(state: AgentState) -> tuple[list[object], Decimal | None]:
+    """Months with spending on the named merchant or category, and their sum."""
+    amounts = [(result, amount) for result, amount in named_amounts(state) if amount]
+    used = [result for result, _ in amounts]
+    if len(used) < 2 or len({result.currency for result in used}) != 1:
+        return used, None
+    return used, sum((amount for _, amount in amounts), Decimal("0"))
 
 
 def _scope_note(state: AgentState) -> list[str]:

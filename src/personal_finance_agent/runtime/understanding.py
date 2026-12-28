@@ -16,12 +16,14 @@ import datetime as _dt
 import re
 from dataclasses import dataclass, field
 
+from ..models import Direction
 from .state import Intent, IntentStatus
 
 __all__ = [
     "UnderstandResult",
     "apply_understanding",
     "default_year_for",
+    "merchants_in",
     "understand",
     "MONTH_NAMES",
     "DEFAULT_YEAR",
@@ -65,7 +67,8 @@ class UnderstandResult:
     ``subject`` is a merchant (or other thing) the user named, as typed.
     ``categories`` pairs each category word in the request with the category it
     stands for. ``limit`` is how many entries the user asked for. ``explain``
-    is set when the user asks why. ``clarification`` is the question to ask
+    is set when the user asks why, and ``compare`` when a named merchant or
+    category is to be compared between two months. ``clarification`` is the question to ask
     back when the request is ambiguous for a specific reason.
     """
 
@@ -78,6 +81,7 @@ class UnderstandResult:
     categories: tuple[tuple[str, str], ...] = ()
     limit: int | None = None
     explain: bool = False
+    compare: bool = False
     clarification: str = ""
 
 
@@ -215,28 +219,46 @@ _CATEGORY_ALIASES: dict[str, str] = {
     **CATEGORY_SYNONYMS,
     "restaurant": "dining",
     "restaurants": "dining",
+    "eating out": "dining",
+    "grocery": "groceries",
+    "rent": "housing",
+    "subscription": "subscriptions",
+    "transportation": "transport",
 }
 _CATEGORY_WORD_RE = re.compile(
     r"\b(" + "|".join(sorted({*_CATEGORY_WORDS, *_CATEGORY_ALIASES}, key=len, reverse=True)) + r")\b",
     re.IGNORECASE,
 )
 
-_EXPLAIN_RE = re.compile(r"\b(why|what caused|what drove|reasons?)\b", re.IGNORECASE)
+_EXPLAIN_RE = re.compile(r"\b(why|what caused|what drove|what made|reasons?|explain)\b", re.IGNORECASE)
 
 # "spend at Amazon in ...", "spent on coffee last ...". Months are replaced by
 # "|" before matching, so a month can never be taken for a name.
-_NOT_A_NAME = r"in|during|for|on|at|last|this|between|from|compared|vs|versus|over|since|until|than"
-_SUBJECT_RE = re.compile(
-    r"\b(?:spen[dt]|spending|paid|pay|purchases?|expenses?|shopping)\b[^?!]*?"
-    r"\b(?P<prep>at|on)\s+"
+_NOT_A_NAME = r"cost|contribute|get|anything|in|during|for|on|at|last|this|between|from|compared|vs|versus|over|since|until|than"
+_NAME = (
     rf"(?!(?:{_NOT_A_NAME})\b)(?P<name>[^|?!\s][^|?!]*?)"
-    rf"(?=\s+(?:{_NOT_A_NAME})\b|\s*[|?!]|[.,]?\s*$|[.,]\s)",
-    re.IGNORECASE,
+    rf"(?=\s+(?:{_NOT_A_NAME})\b|\s*[|?!]|[.,]?\s*$|[.,]\s)"
+)
+_SUBJECT_RES = tuple(
+    re.compile(lead + _NAME, re.IGNORECASE)
+    for lead in (
+        r"\b(?:spen[dt]|spending|paid|pay|purchases?|expenses?|total|shop|shopped|shopping)\b[^?!]*?\b(?P<prep>at|on)\s+",
+        r"\bdid\s+(?!i\b)(?=[^|?!]+\s(?:cost|contribute|get)\b)",
+        r"\b(?:buy|bought|ordered|order|purchases?)\b[^?!]*?\b(?P<prep>from)\s+",
+        r"\b(?:did i pay|have i paid|i paid)\s+(?:(?P<prep>for|to)\s+)?",
+        r"\b(?:went|gone|go)\s+(?P<prep>to)\s+",
+    )
+)
+# "Nike spending in April": a capitalised name straight before the noun.
+_LEADING_NAME_RE = re.compile(
+    r"^\W*(?P<name>[A-Z][\w'&.-]*(?:\s+(?:&|[A-Z][\w'.-]*))*)\s+"
+    r"(?i:spending|spend|purchases|expenses|total)\b"
 )
 _ARTICLES_RE = re.compile(r"^(?:the|my|an?|any|all)\s+", re.IGNORECASE)
 _GENERIC_SUBJECTS = frozenset(
     "all anything average each everything it least merchants most shops stores "
-    "stuff things total what which".split()
+    "stuff things total what which how why show list give compare monthly weekly "
+    "daily yearly annual overall combined my our your the a an please tell say did out i we did does was were".split()
 )
 
 _NUMBER_WORDS = {
@@ -247,14 +269,14 @@ _NUMBER_WORDS = {
 }
 _NUMBER = r"-?\d+(?:\.\d+)?|" + "|".join(_NUMBER_WORDS)
 _LIMIT_RE = re.compile(
-    rf"(?<![\w.$])(?P<before>{_NUMBER})\s+(?:of\s+)?(?:my\s+)?(?:top|largest|biggest|highest|"
+    rf"(?<![\w.$])(?P<before>{_NUMBER})\s+(?:of\s+)?(?:my\s+)?(?:top|largest|biggest|highest|priciest|purchases|things|"
     r"most\s+expensive|noteworthy|notable|merchants|categories)\b"
     rf"|\b(?:top|largest|biggest|highest)\s+(?P<after>{_NUMBER})(?![\w.%])",
     re.IGNORECASE,
 )
 _SINGLE_LARGEST_RE = re.compile(
-    r"\b(?:largest|biggest|most expensive)\s+(?:single\s+)?"
-    r"(?:expense|purchase|transaction|payment)\b",
+    r"\bsingle\s+purchase\b|\b(?:largest|biggest|highest|priciest|most expensive)\s+(?:single\s+)?"
+    r"(?:expense|purchase|transaction|payment|thing|item|charge|bill)\b",
     re.IGNORECASE,
 )
 _YEAR_RE = re.compile(r"(?:19|20)\d{2}")
@@ -265,13 +287,129 @@ MAX_RANGE_MONTHS = 24
 
 def _extract_subject(text: str) -> tuple[str, str] | None:
     """Return ``(preposition, name)`` for a merchant or thing named in the text."""
-    match = _SUBJECT_RE.search(text)
-    if match is None:
-        return None
-    name = _ARTICLES_RE.sub("", match.group("name").strip(" \"'"))
-    if not name or name.split()[0].lower() in _GENERIC_SUBJECTS:
-        return None
-    return match.group("prep").lower(), name
+    for pattern in (*_SUBJECT_RES, _LEADING_NAME_RE):
+        match = pattern.search(text)
+        if match is None:
+            continue
+        name = _ARTICLES_RE.sub("", match.group("name").strip(" \"'"))
+        if name and name.split()[0].lower() not in _GENERIC_SUBJECTS:
+            return (match.groupdict().get("prep") or "").lower(), name
+    return None
+
+
+def merchants_in(transactions) -> tuple[str, ...]:
+    """Names of the merchants the user has spent money at."""
+    return tuple(
+        sorted(
+            {
+                item.merchant
+                for item in transactions
+                if item.merchant and item.direction is Direction.EXPENSE
+            }
+        )
+    )
+
+
+def _known_merchants(text: str, merchants: tuple[str, ...]) -> list[str]:
+    """Merchants from the user's data whose full name appears in the text."""
+    found: list[str] = []
+    for name in sorted(merchants, key=len, reverse=True):
+        if _CATEGORY_WORD_RE.fullmatch(name) or name.lower() in _GENERIC_SUBJECTS:
+            continue  # a word with its own meaning in a question
+        pattern = re.compile(rf"(?<!\w){re.escape(name)}(?!\w)", re.IGNORECASE)
+        if pattern.search(text):
+            found.append(name)
+            text = pattern.sub(" ", text)
+    return found
+
+
+def _lists_other_names(name: str, known: list[str]) -> bool:
+    """True for "Target and FreshMart" when only FreshMart is in the data."""
+    parts = re.split(r"\s+(?:and|or)\s+|\s*,\s*", name)
+    lowered = [merchant.lower() for merchant in known]
+    return (
+        len(parts) > 1
+        and any(part.lower() in lowered for part in parts)
+        and any(part.lower() not in lowered for part in parts)
+    )
+
+
+# Requests for advice or for moving money. Declined whatever else they mention.
+_ADVICE_RE = re.compile(
+    r"\bshould (?:i|we)\b|\bgood (?:time|idea) to\b|\binvest(?:ing)?\b"
+    r"|\b(?:shares|stocks|crypto|bitcoin|mortgage)\b"
+    r"|^\W*(?:please\s+|can you\s+|could you\s+)?(?:pay|send|transfer|move)\b",
+    re.IGNORECASE,
+)
+
+# Words a question about a month's total, or its main merchants, may contain.
+# Anything else might narrow the question in a way the agent did not catch.
+_PLAIN_WORDS = frozenset(
+    """a about across actual actually add all all-in altogether am amount an and any anything are as at
+    average be been between big bill both but by came can cash clear combined come contribute contributed
+    contribution contributor contributors cost costing costs could did do does during each else end entire
+    entirely every everything exactly expense expenses expensive for from full get gave give go goes going
+    gone grand had have high how i if in into is it just kind largest lately list look low made make many me
+    mine money month month's monthly months more most much my need of off on one or other our out outgoing
+    outgoings over overall paid pay payment payments please plus purchase purchases put quick quickly
+    recent recently report roughly run see separate separately show since so spend spending spent splash
+    sum summarise summarize summary tell than that that's the them then there these they thing things this
+    through till time to together too top total totals totalled transaction transactions up us usd until
+    using very was we well went were what what'd what's when where which who whole why will with without
+    would year you your biggest main major merchant merchants vendor vendors store stores shop shops
+    contributing specific specifying specified recorded place places dollar dollars rupee rupees inr gbp eur
+    pound pounds euro euros""".split()
+)
+
+
+def _unplaced_words(text: str) -> list[str]:
+    """Words in the question that the agent has no meaning for."""
+    words = re.findall(r"[^\W\d_][\w'&-]*", text.replace("\u2019", "'"))
+    return [word for word in words if word.lower() not in _PLAIN_WORDS]
+
+
+# Everyday wordings the keyword list misses. Tried only when it finds nothing.
+_SPENDING_QUESTION_RE = re.compile(
+    r"\bspen[dt]\w*|\bcost(?:s|ing)?\b|\bi pa(?:y|id)\b|\bhave i paid\b|\bwent (?:out|to)\b"
+    r"|\bbought\b|\bbuy anything\b|\boutgoings\b|\bexpensive\b|\bcheaper\b|\bside by side\b"
+    r"|\b(?:sum|total) (?:of|at)\b|\bpurchases\b|\bexpenses\b|\bgone out\b|\bcome to\b|\bcame to\b",
+    re.IGNORECASE,
+)
+_NOT_SPENDING_RE = re.compile(
+    r"\b(?:income|salary|earn(?:ed|ings)?|savings?|saved?|balance|refund\w*|budget)\b", re.IGNORECASE
+)
+_TOP_EXPENSES_RE = re.compile(
+    r"\btop\s+(?:\S+\s+)?(?:expenses|purchases|transactions|payments|charges)\b"
+    r"|\bhighest\s+(?:expense|purchase|transaction|payment|charge|bill)s?\b"
+    r"|\bpriciest\b|\b(?:purchases?|things?)\b.*\b(?:the most|largest|biggest)\b|\bthe most\b.*\bsingle\b", re.IGNORECASE
+)
+_COMPARING_RE = re.compile(r"\b(?:than|vs|versus|compared?|different|difference|side by side|against)\b", re.IGNORECASE)
+
+
+def _refine_intent(intent: Intent, text: str, periods: tuple[object, ...]) -> Intent:
+    """Settle intents that single keywords get wrong or miss."""
+    if (
+        intent in (Intent.UNSUPPORTED, Intent.SPENDING_SUMMARY, Intent.SPENDING_CHANGE_EXPLANATION)
+        and len(set(periods)) == 2
+        and _COMPARING_RE.search(text)
+        and (intent is not Intent.UNSUPPORTED or _SPENDING_QUESTION_RE.search(text))
+    ):
+        return Intent.PERIOD_COMPARISON
+    if (
+        intent is Intent.CATEGORY_ANALYSIS
+        and len(set(periods)) == 2
+        and not _extract_categories(text)
+        and re.search(r"\bchanged?\b", text, re.IGNORECASE)
+        and _EXPLAIN_RE.search(text)
+    ):
+        return Intent.SPENDING_CHANGE_EXPLANATION
+    if intent in (Intent.UNSUPPORTED, Intent.SPENDING_SUMMARY) and _TOP_EXPENSES_RE.search(text):
+        return Intent.NOTEWORTHY_TRANSACTIONS
+    if intent is not Intent.UNSUPPORTED:
+        return intent
+    if _SPENDING_QUESTION_RE.search(text) and not _NOT_SPENDING_RE.search(text):
+        return Intent.SPENDING_SUMMARY
+    return intent
 
 
 def _extract_categories(text: str) -> tuple[tuple[str, str], ...]:
@@ -284,7 +422,11 @@ def _extract_limit(text: str) -> tuple[int | None, str | None]:
     """Return ``(limit, invalid)``: the count asked for, or its text if unusable."""
     match = _LIMIT_RE.search(text)
     if match is None:
-        return (1, None) if _SINGLE_LARGEST_RE.search(text) else (None, None)
+        single = _SINGLE_LARGEST_RE.search(text) or (
+            re.search(r"\bpurchase\b", text, re.IGNORECASE)
+            and not re.search(r"\bpurchases\b", text, re.IGNORECASE)
+        )
+        return (1, None) if single else (None, None)
     raw = (match.group("before") or match.group("after")).lower()
     if _YEAR_RE.fullmatch(raw):
         return None, None
@@ -399,6 +541,7 @@ def apply_understanding(state, understanding: UnderstandResult, transactions) ->
     state.categories = understanding.categories
     state.limit = understanding.limit
     state.explain = understanding.explain
+    state.compare = understanding.compare
     state.clarification = understanding.clarification
     state.data_months = tuple(
         sorted({f"{item.date.year:04d}-{item.date.month:02d}" for item in transactions})
@@ -409,7 +552,7 @@ def apply_understanding(state, understanding: UnderstandResult, transactions) ->
 def _apply_category_synonyms(normalized: str) -> str:
     """Replace category synonyms with canonical category names."""
     for synonym, canonical in CATEGORY_SYNONYMS.items():
-        normalized = normalized.replace(synonym, canonical)
+        normalized = re.sub(rf"\b{re.escape(synonym)}\b", canonical, normalized)
     return normalized
 
 
@@ -421,12 +564,18 @@ def _check_unsupported(normalized: str) -> bool:
     return False
 
 
-def understand(request: str, default_year: int | None = None) -> UnderstandResult:
+def understand(
+    request: str,
+    default_year: int | None = None,
+    merchants: tuple[str, ...] = (),
+) -> UnderstandResult:
     """Determine the intent and relevant periods for a user request.
 
     ``default_year`` is the year assigned to a bare month name with no year
     nearby. Callers that have the transaction set should pass the year of its
     most recent transaction; it falls back to :data:`DEFAULT_YEAR`.
+    ``merchants`` are the names in the user's data, so a merchant they really
+    use is recognised however the question is worded.
     """
     if default_year is None:
         default_year = DEFAULT_YEAR
@@ -439,7 +588,7 @@ def understand(request: str, default_year: int | None = None) -> UnderstandResul
 
     normalized = " " + request.strip().lower() + " "
 
-    if _check_unsupported(normalized):
+    if _check_unsupported(normalized) or _ADVICE_RE.search(request):
         return UnderstandResult(
             intent=Intent.UNSUPPORTED,
             intent_status=IntentStatus.UNSUPPORTED,
@@ -447,29 +596,55 @@ def understand(request: str, default_year: int | None = None) -> UnderstandResul
         )
 
     normalized = _apply_category_synonyms(normalized)
-    intent = _classify_intent(normalized)
     periods = _extract_periods(normalized, default_year)
 
     # Details come from the text as typed (so names keep their case), with
     # months blanked out.
     text = _PERIOD_TOKEN_RE.sub(" | ", request.strip())
-    categories = _extract_categories(text)
+    known = _known_merchants(text, merchants)
+    # A merchant's own name says nothing about the question being asked.
+    plain, plain_normalized = text, normalized
+    for name in known:
+        plain = re.sub(re.escape(name), "that shop", plain, flags=re.IGNORECASE)
+        plain_normalized = plain_normalized.replace(name.lower(), "that place")
+    by_keyword = _classify_intent(plain_normalized)
+    intent = _refine_intent(by_keyword, plain, periods)
+    if intent is Intent.UNSUPPORTED and known and periods and not _NOT_SPENDING_RE.search(plain):
+        intent = Intent.MERCHANT_ANALYSIS  # "tell me my FreshMart bill for August"
+    categories = _extract_categories(plain)
     explain = bool(_EXPLAIN_RE.search(text))
+    # Several names are joined the way a user would write them.
     named = _extract_subject(text)
+    if known and not (named and _lists_other_names(named[1], known)):
+        named = ("at", " and ".join(known))
     subject = None
     if named is not None:
         preposition, name = named
         if _CATEGORY_WORD_RE.fullmatch(name):
-            if intent is Intent.MERCHANT_ANALYSIS:
+            if intent is Intent.MERCHANT_ANALYSIS and not _CHANGE_WORDS_RE.search(normalized):
                 intent = Intent.CATEGORY_ANALYSIS  # "spend at restaurants"
         elif intent in (Intent.SPENDING_SUMMARY, Intent.MERCHANT_ANALYSIS):
             intent, subject = Intent.MERCHANT_ANALYSIS, name
-        elif preposition == "at":
+        elif preposition != "on":
             subject = name
             if intent is Intent.CATEGORY_ANALYSIS and "categor" not in normalized:
                 intent = Intent.MERCHANT_ANALYSIS  # "spend shopping at Amazon"
+    if categories and subject is None and intent is Intent.SPENDING_SUMMARY:
+        intent = Intent.CATEGORY_ANALYSIS  # "how much did I pay for rent"
     if "categor" in normalized or "breakdown" in normalized:
         categories = ()  # the user wants the whole breakdown
+
+    # "Compare my dining in August and September" is answered for dining.
+    compare = False
+    if len(set(periods)) == 2 and (subject or categories):
+        if (
+            intent in _CHANGE_INTENTS
+            or _COMPARING_RE.search(text)
+            or _CHANGE_WORDS_RE.search(normalized)
+            or re.search(r"\bchanged?\b", normalized)
+        ):
+            compare = True
+            intent = Intent.MERCHANT_ANALYSIS if subject else Intent.CATEGORY_ANALYSIS
 
     if intent is Intent.UNSUPPORTED:
         return UnderstandResult(
@@ -478,7 +653,7 @@ def understand(request: str, default_year: int | None = None) -> UnderstandResul
             detail="no supported intent recognized",
         )
 
-    if intent not in _CHANGE_INTENTS and _CHANGE_WORDS_RE.search(normalized):
+    if intent not in _CHANGE_INTENTS and not compare and _CHANGE_WORDS_RE.search(normalized):
         return UnderstandResult(
             intent=intent,
             intent_status=IntentStatus.AMBIGUOUS,
@@ -511,6 +686,23 @@ def understand(request: str, default_year: int | None = None) -> UnderstandResul
             "Which month do you mean?",
         )
 
+    if intent in (Intent.SPENDING_SUMMARY, Intent.MERCHANT_ANALYSIS) and subject is None and not categories:
+        unplaced = _unplaced_words(plain)
+        if unplaced and by_keyword is Intent.UNSUPPORTED:
+            return UnderstandResult(
+                intent=Intent.UNSUPPORTED,
+                intent_status=IntentStatus.UNSUPPORTED,
+                detail="no supported intent recognized",
+            )
+        if unplaced:
+            words = " ".join(unplaced)
+            return ask(
+                "request contains words the agent cannot place",
+                f'I\'m not sure what "{words}" means here, so I don\'t want to guess. I can give '
+                "your total for a month, or look up a shop or category by name, for example: "
+                "'How much did I spend at FreshMart in August?'",
+            )
+
     needs_period = intent not in (Intent.UNSUPPORTED, Intent.AMBIGUOUS)
     if needs_period and not periods:
         return UnderstandResult(
@@ -529,7 +721,8 @@ def understand(request: str, default_year: int | None = None) -> UnderstandResul
                 "I can compare two months at a time. Which two should I compare?",
             )
     else:
-        periods = _expand_range(normalized, periods)
+        if not compare:
+            periods = _expand_range(normalized, periods)
         if len(periods) > MAX_RANGE_MONTHS:
             return ask(
                 "request covers too many months",
@@ -552,6 +745,7 @@ def understand(request: str, default_year: int | None = None) -> UnderstandResul
         categories=categories,
         limit=limit,
         explain=explain,
+        compare=compare,
         periods=periods,
         detail=f"recognized intent '{intent.value}' with {len(periods)} period(s)",
     )

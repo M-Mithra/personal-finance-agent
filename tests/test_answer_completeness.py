@@ -167,8 +167,19 @@ class TestNothingIsDroppedSilently(_SampleData):
         self.assertIn("Top 2 of 10 categories", self.ask("Show my top 2 categories in August"))
 
     def test_unapplied_filter_is_admitted(self) -> None:
-        reply = self.ask("Compare my dining spending in August and September")
-        self.assertIn("covers all your spending, not only Dining", reply)
+        reply = self.ask("What were my largest dining expenses in August? Show the largest")
+        self.assertIn("USD 98.48 on Dining", reply)
+        reply = self.ask("What were my 2 largest expenses at FreshMart in August?")
+        self.assertIn("covers all your spending, not only FreshMart", reply)
+
+    def test_named_category_or_shop_is_compared(self) -> None:
+        for request in ("Compare my dining spending in August and September",
+                        "Did I spend less on dining in September than in August?",
+                        "How much did dining drop from August to September?"):
+            with self.subTest(request):
+                self.assertIn("Dining decreased by USD 20.52", self.ask(request))
+        self.assertIn("FreshMart increased by USD 27.28",
+                      self.ask("Why did my spending at FreshMart change from August to September?"))
 
     def test_three_month_comparison_asks_which_two(self) -> None:
         state = self.state("Compare August, September and October")
