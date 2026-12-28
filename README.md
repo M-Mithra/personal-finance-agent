@@ -206,7 +206,7 @@ Run the full test suite (offline, deterministic, no model needed):
 uv run python -m unittest discover -s tests
 ```
 
-Current test suite: **608 tests: 606 pass, 2 skipped** (the live-provider tests, off by default). LLM-loop and CLI tests use the scripted `FakeLLMClient`.
+Current test suite: **612 tests: 610 pass, 2 skipped** (the live-provider tests, off by default). LLM-loop and CLI tests use the scripted `FakeLLMClient`.
 
 Live provider tests call real models and only run when you opt in:
 
@@ -277,7 +277,7 @@ uv run python scripts/build_skill.py
 # -> dist/personal-finance-agent-skill-<version>.zip
 ```
 
-To try it in Claude Code, unzip it into `~/.claude/skills/`. Sources: [skill/SKILL.md](skill/SKILL.md) (agent instructions), [skill/scripts/pfa.py](skill/scripts/pfa.py) (launcher), and [skill/LISTING.md](skill/LISTING.md) (draft marketplace listing).
+To try it in Claude Code, unzip it into `~/.claude/skills/`. The same download also works as an MCP server: `python3 scripts/pfa.py mcp`. Sources: [skill/SKILL.md](skill/SKILL.md) (agent instructions), [skill/scripts/pfa.py](skill/scripts/pfa.py) (launcher), and [skill/LISTING.md](skill/LISTING.md) (draft marketplace listing).
 
 ## License
 

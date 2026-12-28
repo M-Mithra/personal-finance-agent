@@ -601,6 +601,7 @@ TBD items are not decisions. They remain open until a later requirement, impleme
 | 2026-12-28 | Complete answers: multi-month totals and ranges, explained changes, named merchants and categories, requested counts, no comparison with a month that has no data, clarifying questions for invalid numbers and months; runner accepts rejection of deliberately invalid arguments; 28 tests in `tests/test_answer_completeness.py`. | Seven of the 19 hand-reviewed evaluation replies failed. | DEC-039 |
 | 2026-12-28 | Blind evaluation (four wording sets, random data, independent answers) and the agent faults it found: known merchants in any wording, comparisons by shop or category, questions back for words it cannot place. | Check that the DEC-039 fixes hold beyond the 28 known questions. | DEC-040 |
 | 2026-12-28 | Money check-up: cash flow and savings rate, regular payments, price changes, possible double charges, with independent verification; CLI, `ask` and MCP. | Cover what an adviser looks at first. | DEC-041 |
+| 2026-12-29 | Skill package 0.2.0: instructions cover every command (check-up, web page, MCP), the synthetic tax example is bundled, privacy text says that the agent using the skill reads its answers, and the listing draft matches the current features. Tests check that every command is explained and every example file exists. | The packaged skill lagged behind the agent. | DEC-041, DEC-038 |
 
 ## 8. Future Decision Areas
 

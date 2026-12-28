@@ -3,38 +3,45 @@
 Draft copy for listing the skill on a marketplace (e.g. Agensi). Not shipped in
 the skill zip. Edit before publishing; the price is the author's decision.
 
-**Title:** Personal Finance Agent: verified spending answers from your bank CSV
+**Title:** Personal Finance Agent: checked answers from your bank statement
 
-**One-line summary:** Ask your coding agent where your money went, and get answers it can't make up. Every figure is computed and re-verified by deterministic code, locally.
+**One-line summary:** Ask your AI agent where your money went and get figures worked out and re-checked by code, not guessed by a model.
 
 **Description:**
 
-Point your agent at a transactions CSV or bank export and ask plain questions:
+Give your agent a bank CSV or PDF statement and ask plain questions:
 
-- "How much did I spend in March?"
-- "Break down April by category."
-- "Where did I spend the most?"
-- "Why did my spending go up last month?"
+- "How much did I spend in March and April combined?"
+- "Did I spend more on groceries this month than last?"
+- "Why did my spending go up?"
+- "What subscriptions do I have, and did any get more expensive?"
+- "How much did I save in August?"
+- "Old or new tax regime: which is cheaper for me?"
 
-What makes it different from asking an LLM to read your statement:
+What it does:
 
-- **No invented numbers.** Totals, comparisons, and breakdowns come from deterministic code with exact decimal arithmetic. Each result is independently recomputed before it's reported.
-- **Honest about gaps.** It asks for clarification instead of guessing, and flags comparisons against months your data doesn't cover.
-- **Private by default.** Runs entirely on your machine, with everything it needs bundled. No API keys, no accounts, no uploads.
-- **Reads your PDF statements, and proves it read them right.** Every extracted transaction is checked against the statement's own opening, running, and closing balances, to the cent. If a row is missing or misread, it tells you the exact page and line instead of giving you wrong numbers.
-- **Handles real exports.** Guides your agent through converting a bank export to the expected format: transfers marked so they aren't double-counted, the mapping shown to you before anything is analyzed.
+- **Spending answers.** Totals, categories, shops, largest expenses, comparisons, and what drove a change. Every figure is calculated with exact decimal arithmetic and then checked a second time.
+- **PDF statements that prove themselves.** Transactions are used only if they add up to the balances printed on the statement. If a row is missing, it points to where the numbers stop adding up.
+- **Money check-up.** Savings rate by month, regular bills and their yearly cost, price rises, and possible double charges.
+- **Tax preparation estimates.** India (old and new regime), US Form 1040, UK, and Australia, with the return form, deadlines, mismatches against AIS / 26AS / 1099 / P60, and a workpaper to review with a professional. It never files or pays anything.
+- **Asks instead of guessing.** If a question is unclear, or a month isn't in your data, it says so.
 
-Out of scope by design: investment, tax, credit, and loan advice.
+Works as a skill or as an MCP server; both are in the download.
 
-**Requirements:** Python 3.12+ (or `uv`, which fetches it automatically). Works with any agent that supports SKILL.md skills (Claude Code, Codex CLI, Cursor, and others).
+**Privacy:** The tool runs on your computer, needs no account or API key, and uploads nothing. The agent you use it with reads its answers, so if that agent runs in the cloud, those figures go to its provider.
 
-**Tags:** finance, personal-finance, budgeting, csv, pdf, bank-statement, data-analysis, privacy, local
+**Good to know:** Tax results are estimates and have not been reviewed by a CA or CPA. It doesn't give investment, credit, or loan advice. Scanned and password-protected PDFs aren't supported. PDF import has been tested on synthetic statements, and bank layouts vary.
 
-**License:** PolyForm Noncommercial 1.0.0. Personal use is included. Commercial use requires a license from the author.
+**Requirements:** Python 3.12+ (or `uv`, which can fetch it). For agents that support SKILL.md skills, or apps that support MCP servers.
+
+**Tags:** finance, personal-finance, budgeting, subscriptions, tax, csv, pdf, bank-statement, mcp, local
+
+**License:** PolyForm Noncommercial 1.0.0. Personal use is included. Commercial use requires a separate license from the author.
 
 **Before publishing:**
 
 - Rebuild the zip from the current code: `uv run python scripts/build_skill.py`.
-- Try it end to end in a fresh agent session with a real (anonymized) bank export.
-- Decide the price. A free listing maximizes reach and reviews early on; a low price ($3–5) tests demand.
+- Try it end to end in a fresh agent session with a real (anonymized) bank export. Not done yet.
+- Decide the price. The source is public and free for noncommercial use, so say what buyers pay for: setup, updates, support, or commercial rights.
+- Write the commercial license terms if you want to sell to businesses.
 - Read the marketplace's creator terms (revenue share, refunds, licensing of uploaded content) and confirm they're compatible with PolyForm Noncommercial.
