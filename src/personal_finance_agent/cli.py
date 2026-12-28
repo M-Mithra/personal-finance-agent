@@ -28,7 +28,7 @@ import json
 import sys
 from collections import Counter
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from decimal import Decimal
 from pathlib import Path
 
@@ -37,6 +37,8 @@ from .data import REQUIRED_COLUMNS, DataError, load_csv
 from .models import Direction, Transaction
 from .normalization import normalize_records
 from .observability import configure_logging
+from .own_accounts import (OWN, SPENDING, PayeeFileError, Question, apply_answers, forget, load_answers,
+                           payee_key, payee_name, questions, remember)
 from .runtime.state import AgentState, ResponseStatus
 from .synthetic import SYNTHETIC_CSV_PATH
 from .validation import RejectedRecord, validate_records
@@ -67,6 +69,8 @@ class DataReport:
     rejected: tuple[RejectedRecord, ...] = ()
     load_warnings: tuple[str, ...] = field(default_factory=tuple)
     statement: dict[str, object] | None = None  # reconciliation report for PDF/text statements
+    own_transfers: int = 0                 # rows the user's saved answers turned into transfers
+    questions: tuple[Question, ...] = ()   # large payments only the user can explain
 
     @property
     def date_range(self) -> tuple[str, str] | None:
@@ -94,6 +98,8 @@ class DataReport:
             "rejected_rows": len(self.rejected),
             "date_range": list(date_range) if date_range else None,
             "statement_status": self.statement["status"] if self.statement else None,
+            "own_transfers": self.own_transfers,
+            "questions_for_user": [q.to_dict() for q in self.questions],
         }
 
 
@@ -137,9 +143,22 @@ def report_from_import(path: Path, result) -> DataReport:
     raw = [RawRecord(index, row, f"{path.name}:{row['transaction_id']}")
            for index, row in enumerate(result.rows, 1)]
     validated = validate_records(raw)
-    return DataReport(path=path, is_sample=False,
-                      transactions=tuple(normalize_records(validated.accepted)),
-                      rejected=validated.rejected, statement=result.report())
+    return _with_answers(DataReport(path=path, is_sample=False,
+                                    transactions=tuple(normalize_records(validated.accepted)),
+                                    rejected=validated.rejected, statement=result.report()))
+
+
+def _with_answers(report: DataReport) -> DataReport:
+    """Apply what the user has said about payees, and note what is still unclear."""
+    if report.is_sample:
+        return report
+    try:
+        answers = load_answers()
+    except PayeeFileError as exc:
+        raise CLIError(str(exc)) from exc
+    transactions, changed = apply_answers(report.transactions, answers)
+    return replace(report, transactions=transactions, own_transfers=changed,
+                   questions=questions(transactions, answers))
 
 
 def load_statement(path: Path, options: StatementOptions | None = None) -> DataReport:
@@ -193,13 +212,13 @@ def load_transactions(path: str | Path | None,
             f"{csv_path} has no usable transactions "
             f"({len(validated.rejected)} row(s) rejected; run `check` for details)"
         )
-    return DataReport(
+    return _with_answers(DataReport(
         path=csv_path,
         is_sample=is_sample,
         transactions=tuple(normalize_records(validated.accepted)),
         rejected=validated.rejected,
         load_warnings=row_warnings,
-    )
+    ))
 
 
 def _create_client(args: argparse.Namespace):
@@ -309,6 +328,14 @@ def _notice(report: DataReport, args: argparse.Namespace) -> None:
     if report.is_sample:
         print(f"Using the bundled sample data ({report.path}). Pass --csv to analyze your own file.",
               file=sys.stderr)
+    if report.own_transfers:
+        print(f"note: {report.own_transfers} payment(s) to or from accounts you marked as your own are "
+              "not counted as spending or income.", file=sys.stderr)
+    for q in report.questions:
+        print(f"question: {q.currency} {q.amount:.2f} to {q.payee!r} on {q.date} is "
+              f"{q.to_dict()['percent_of_spending']}% of the spending in this file. Is it real spending, or money "
+              f"moved to the user's own account? It is counted as spending until answered with: "
+              f"payees --own NAME (or --spending NAME)", file=sys.stderr)
     from .statements.importer import INSTALMENT_NOTE
 
     for note in (report.statement or {}).get("notes", []):
@@ -410,6 +437,47 @@ def _cmd_check(args: argparse.Namespace) -> int:
             print(f"  {line}")
         if len(problems) > _MAX_REJECTED_SHOWN:
             print(f"  ... and {len(problems) - _MAX_REJECTED_SHOWN} more (use --json for all)")
+    return EXIT_OK
+
+
+def _cmd_payees(args: argparse.Namespace) -> int:
+    """Save, remove or list the user's answers about payees."""
+    given = [(name, kind) for kind, names in ((OWN, args.own), (SPENDING, args.spending)) for name in names]
+    if any(not payee_key(name) for name in [n for n, _ in given] + args.forget):
+        raise CLIError("a payee name is empty")
+    keys = [payee_key(name) for name, _ in given]
+    if len(set(keys)) != len(keys):
+        raise CLIError("the same payee is given twice")
+    report = load_transactions(args.csv, StatementOptions.from_args(args)) if args.csv else None
+    if report:
+        known = {payee_key(payee_name(t)) for t in report.transactions}
+        for name, _ in given:
+            if payee_key(name) not in known:
+                raise CLIError(f"no payee named {name!r} in {report.path}; use the name exactly as the tool shows it")
+    try:
+        for name, kind in given:
+            remember(name, kind)
+        for name in args.forget:
+            if not forget(name):
+                raise CLIError(f"no saved answer for {name!r}")
+        answers = load_answers()
+    except (PayeeFileError, OSError) as exc:
+        raise CLIError(str(exc)) from exc
+    if report:
+        report = load_transactions(args.csv, StatementOptions.from_args(args))  # with the new answers
+    open_questions = report.questions if report else ()
+    if args.json:
+        print(json.dumps({"saved": list(answers.values()),
+                          "questions_for_user": [q.to_dict() for q in open_questions]}, indent=2))
+        return EXIT_OK
+    for kind, title in ((OWN, "Your own accounts (not spending or income)"), (SPENDING, "Confirmed spending")):
+        names = sorted(entry["name"] for entry in answers.values() if entry["kind"] == kind)
+        print(f"{title}: {', '.join(names) or 'none saved'}")
+    if report:
+        print("Payments to explain:" if open_questions else "Payments to explain: none")
+        for q in open_questions:
+            print(f"  {q.date}  {q.currency} {q.amount:.2f}  {q.payee}  "
+                  f"({q.to_dict()['percent_of_spending']}% of spending)")
     return EXIT_OK
 
 
@@ -610,6 +678,15 @@ def _build_parser() -> argparse.ArgumentParser:
     checkup = sub.add_parser("checkup", help="review savings, regular bills, price rises and double charges")
     add_data_args(checkup)
     checkup.set_defaults(handler=_cmd_checkup)
+
+    payees = sub.add_parser("payees", help="say which payees are your own accounts, so transfers aren't spending")
+    add_data_args(payees)
+    payees.add_argument("--own", action="append", default=[], metavar="NAME",
+                        help="money to or from NAME is a transfer between your own accounts (repeatable)")
+    payees.add_argument("--spending", action="append", default=[], metavar="NAME",
+                        help="payments to NAME are real spending; don't ask again (repeatable)")
+    payees.add_argument("--forget", action="append", default=[], metavar="NAME", help="delete a saved answer")
+    payees.set_defaults(handler=_cmd_payees)
 
     imp = sub.add_parser("import", help="convert a PDF/text statement to CSV, proven against its balances")
     imp.add_argument("statement", help="statement file (.pdf or .txt)")

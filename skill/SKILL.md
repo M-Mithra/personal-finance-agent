@@ -32,6 +32,7 @@ Commands:
 | `check --csv FILE` | Validate a file before answering: usable and rejected rows, date range, currencies, and spending per month |
 | `ask "QUESTION" --csv FILE --json` | Answer one question. Always pass `--json` so you can read the status and verification |
 | `checkup --csv FILE --json` | Review the whole file: savings rate per month, regular bills and their yearly cost, price rises, possible double charges |
+| `payees --csv FILE [--own NAME] [--spending NAME] [--forget NAME]` | List large payments only the user can explain, and save their answer: their own account (not spending) or real spending |
 | `chat --csv FILE` | Interactive session (only if the user wants to type questions themselves) |
 | `tax [SECTION] --profile P.json [--csv FILE] [--reported AIS.csv] --json` | Tax review: computation under every regime with verification, form, deadlines, advance tax, flags, planning. SECTION: `report` (default), `compute`, `compare`, `forms`, `deadlines`, `advance`, `flags`, `reconcile`, `plan`, `documents`, `classify`, `packs`, `init` |
 | `serve --csv FILE --open` | Open a private web page on the user's computer with charts and questions. It keeps running until stopped, so start it only if the user wants to look for themselves |
@@ -47,6 +48,16 @@ Exit codes: `0` answered or asked for clarification, `1` the file or setup can't
 3. **If `check` reports missing columns**, the file is probably a raw bank export. Convert it (see below), then run `check` on the converted file.
 4. **Ask one question per call** with `ask ... --json`. Split compound questions ("total and top merchants for August") into separate calls.
 5. **Report the answer** (see the rules below).
+
+## Money moved between the user's own accounts
+
+A payment to the user's own second account looks like spending, and the file can't settle it. When the output has a `question:` line or an entry in `questions_for_user`:
+
+1. Give the answer, and say that it counts this payment as spending for now.
+2. **Ask the user** whether it was real spending or a move to their own account (a card bill or a transfer into savings or investments counts as a move). Never decide this yourself, even if the name looks like theirs.
+3. Only after they answer, run `payees --csv FILE --own "NAME"` or `--spending "NAME"`, with the name exactly as shown, then ask the original question again.
+
+The answer applies to **every** payment to or from that name, in every file, so check that this is what they mean. It is saved only on their computer (`~/.personal-finance-agent/payees.json`); `--forget "NAME"` deletes it. If the output says payments to their own accounts were left out, mention it.
 
 ## Rules for reporting answers
 
