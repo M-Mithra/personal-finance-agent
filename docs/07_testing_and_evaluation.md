@@ -936,3 +936,35 @@ uv run python -m eval --mode llm --model qwen3:4b --base-url http://localhost:11
 ```
 
 The model identifier (`ollama:qwen3:1.7b` by default) is recorded in the evaluation report metadata under `model_identifier`. The LLM loop configuration is recorded under `llm_config`.
+
+## 34.13 Blind evaluation
+
+`eval/blind.py` measures the agent on questions it was not built around. Each seed makes a random household (four months of transactions plus one month without data) and 17 kinds of question. The expected answer comes from plain sums over the generated rows; no analytics or verification code is used. Replies are scored as:
+
+- **correct:** has every figure and name needed, and makes no forbidden claim;
+- **no answer:** declined or asked back although the question was answerable;
+- **wrong:** incorrect, incomplete, or about something else. This matters most for a finance tool.
+
+```bash
+PYTHONPATH=src python -m eval.blind --seeds 60 --first-seed 3001 --wordings fourth --show 10
+```
+
+Results on 2026-12-28, deterministic agent, no LLM, 1,020 questions per set. Each set was written before the agent was first run on it. The agent was then changed after sets 1 to 3, so only first-run scores are fair.
+
+| First run on unseen wording | Correct | No answer | Wrong |
+|---|---|---|---|
+| Set 1, after the DEC-039 fixes | 80.1% | 13.8% | 6.1% |
+| Set 2, after fixing set 1's faults | 78.7% | 13.1% | 8.1% |
+| Set 3, after fixing set 2's faults | 57.8% | 31.4% | 10.8% |
+| **Set 4, final agent (`53e1b7a`), not tuned afterwards** | **82.6%** | **15.6%** | **1.8%** |
+
+The same set 4 on earlier versions: `main` (`c3376e6`) 18.5% / 53.0% / 28.4%; after DEC-039 only (`8ceeca0`) 40.7% / 53.0% / 6.3%.
+
+Limits, to be stated with the score:
+
+- The questions, the grader and the agent were written by the same author (Claude), so the wording is less varied than real users'. Questions written by other people would be a better test.
+- The 17 kinds favour what the agent is meant to do, and sets differ in difficulty.
+- One dataset shape, one currency, clean merchant names. Real bank descriptions are messier.
+- Known wrong wording from set 4: "Which 3 expenses were the biggest in May?" lists five.
+
+`tests/test_blind_evaluation.py` keeps sets 1 to 3 at zero wrong answers. Set 4 is left out so that it stays a measurement; write a fifth set once it has been used for tuning.

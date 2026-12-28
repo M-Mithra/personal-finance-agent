@@ -29,6 +29,7 @@ from pathlib import Path
 from typing import Any, Callable, TextIO
 
 from . import __version__
+from .checkup import build_checkup, checkup_to_dict, verify_checkup
 from .cli import CLIError, DataReport, StatementOptions, answer, load_transactions, state_to_dict
 from .config import AppConfig
 from .runtime.llm_loop import summarise_observation_for_llm
@@ -59,7 +60,8 @@ rechecked; quote figures exactly as returned, with their trust/status, and never
 compute or adjust them yourself.
 
 Spending: the bundled sample data is loaded at start. Call load_data with a CSV
-or PDF statement path to analyse the user's own data, then month_overview or ask.
+or PDF statement path to analyse the user's own data, then month_overview,
+money_checkup or ask.
 
 Tax: tax_starter_profile gives a blank profile (IN, US, UK; tax_packs lists every
 country and year). Fill it from the user's Form 16 / W-2 / P60, then tax_report.
@@ -190,6 +192,11 @@ def _month_overview(state: ServerState, args: dict[str, Any]) -> dict[str, Any]:
     return month_overview(state.report.transactions, month)
 
 
+def _money_checkup(state: ServerState, args: dict[str, Any]) -> dict[str, Any]:
+    checkup = build_checkup(state.report.transactions)
+    return checkup_to_dict(checkup, verify_checkup(checkup, state.report.transactions))
+
+
 def _ask(state: ServerState, args: dict[str, Any]) -> dict[str, Any]:
     question = (_str(args, "question") or "").strip()
     if not question:
@@ -317,6 +324,11 @@ TOOLS: tuple[Tool, ...] = (
          "top merchants, largest expenses and income. Each block carries its verification trust.",
          _schema({"month": {"type": "string", "pattern": r"^\d{4}-\d{2}$", "description": "YYYY-MM"}},
                  ("month",)), _month_overview),
+    Tool("money_checkup", "Money check-up",
+         "Review all loaded transactions: income, spending and savings rate per month, regular monthly payments "
+         "and their yearly cost, price changes, and possible double charges. Findings come from fixed rules and "
+         "are for the user to check; don't call a charge fraudulent or advise cancelling anything.",
+         _schema(), _money_checkup),
     Tool("ask", "Ask the agent",
          "Ask the deterministic agent a question in plain language: spending totals, comparisons, categories, "
          "merchants, largest expenses, or tax questions (after tax_report) such as which form to file, regime "

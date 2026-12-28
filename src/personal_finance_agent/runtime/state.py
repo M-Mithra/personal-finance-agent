@@ -57,6 +57,8 @@ class Intent(StrEnum):
     TAX_SAVING = "tax_saving"
     TAX_DEDUCTIONS = "tax_deductions"
     TAX_DOCUMENTS = "tax_documents"
+    # Whole-data review (answered by personal_finance_agent.checkup).
+    MONEY_CHECKUP = "money_checkup"
     UNSUPPORTED = "unsupported"
     AMBIGUOUS = "ambiguous"
 

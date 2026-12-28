@@ -100,6 +100,8 @@ When converting:
 - Comparisons: "Compare August and September."
 - Changes: "Why did my September spending go up?" It compares with the previous month and lists the categories and merchants that moved most.
 
+- Money check-up: run `checkup --csv FILE --json`, or ask "How much did I save in August?", "What subscriptions do I have?" or "Was I charged twice?" Present findings as things to check: never call a charge fraudulent or tell the user to cancel something.
+
 Month names without a year use the year of the most recent transaction in the file.
 
 ## Privacy

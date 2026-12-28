@@ -39,6 +39,7 @@ uv run personal-finance-agent chat --csv my_transactions.csv
 
 # Validate a CSV and see which months it covers
 uv run personal-finance-agent check --csv my_transactions.csv
+uv run personal-finance-agent checkup --csv my_transactions.csv   # savings rate, regular bills, price rises, double charges
 
 # Import a PDF bank or card statement, proven against its own balances
 uv run personal-finance-agent import statement.pdf -o statement.csv
@@ -117,7 +118,7 @@ It computes the tax under every filing position (India old vs new regime, US sta
 
 ### MCP server (Claude Desktop, Cursor, LangChain)
 
-`mcp` runs a Model Context Protocol server, so any MCP client can use the verified tools: load a CSV or PDF statement, get a verified month overview, ask the agent, or prepare a tax return. Add it to Claude Desktop (`claude_desktop_config.json`):
+`mcp` runs a Model Context Protocol server, so any MCP client can use the verified tools: load a CSV or PDF statement, get a verified month overview or money check-up, ask the agent, or prepare a tax return. Add it to Claude Desktop (`claude_desktop_config.json`):
 
 ```json
 {"mcpServers": {"personal-finance-agent": {"command": "uv",
@@ -191,6 +192,8 @@ The project is built in slices, from deterministic foundation to experimental LL
 | DEC-023 decision status | **PROPOSED / provisional-experimental** |
 | Qwen3:1.7B via Ollama | Provisional MVP candidate |
 | Deterministic evaluation (28 cases) | 9 pass, 0 fail, 19 need human review |
+| Blind evaluation (1,020 generated questions, unseen wording, no LLM, 2026-12-28) | 82.6% correct, 15.6% declined or asked back, 1.8% wrong ([method](docs/07_testing_and_evaluation.md#3413-blind-evaluation)) |
+| Money check-up (`checkup`, `ask`, MCP) | Implemented and tested on synthetic data |
 | LLM-mode evaluation | Runs locally; human review not yet completed |
 
 **This is not a production-ready system.** The LLM integration is experimental and provisional. The deterministic path remains the default and regression baseline.
@@ -203,7 +206,7 @@ Run the full test suite (offline, deterministic, no model needed):
 uv run python -m unittest discover -s tests
 ```
 
-Current test suite: **578 tests: 576 pass, 2 skipped** (the live-provider tests, off by default). LLM-loop and CLI tests use the scripted `FakeLLMClient`.
+Current test suite: **608 tests: 606 pass, 2 skipped** (the live-provider tests, off by default). LLM-loop and CLI tests use the scripted `FakeLLMClient`.
 
 Live provider tests call real models and only run when you opt in:
 
@@ -246,7 +249,7 @@ Detailed documentation is in the `docs/` directory:
 - `docs/06_implementation.md` — Implementation slices, module mapping, development workflow
 - `docs/07_testing_and_evaluation.md` — Testing strategy, evaluation phases, LLM-loop test evidence
 - `docs/08_deployment_and_operations.md` — Deployment and operations approach
-- `docs/09_decisions_and_changes.md` — Engineering decision log (DEC-001 through DEC-039)
+- `docs/09_decisions_and_changes.md` — Engineering decision log (DEC-001 through DEC-041)
 - `docs/10_llm_integration_design.md` — LLM integration architecture and boundary design
 - `docs/11_local_llm_integration.md` — Local LLM experiments, Qwen3 results, live verification
 - `docs/12_statement_import.md` — PDF statement import and self-reconciliation

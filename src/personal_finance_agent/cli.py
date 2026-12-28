@@ -5,6 +5,7 @@ Usage::
     personal-finance-agent ask "How much did I spend in August?" --csv my.csv
     personal-finance-agent chat --csv my.csv
     personal-finance-agent check --csv my.csv
+    personal-finance-agent checkup --csv my.csv       # savings, regular bills, price rises, double charges
     personal-finance-agent tax --profile me.json --csv bank.csv
     personal-finance-agent ask "Old or new regime?" --profile me.json --csv bank.csv
     personal-finance-agent mcp --csv my.csv           # MCP server for Claude Desktop, Cursor, ...
@@ -228,6 +229,11 @@ def answer(question: str, transactions: Sequence[Transaction], client=None,
         return answer_tax(question, transactions,
                           profile=getattr(tax, "profile", None), reported=getattr(tax, "reported", None),
                           today=getattr(tax, "today", None))
+    from .checkup import answer_checkup, checkup_topic
+
+    topic = checkup_topic(question)
+    if topic is not None:
+        return answer_checkup(question, transactions, topic)
     if client is None:
         from .runtime.agent import run
 
@@ -400,6 +406,22 @@ def _cmd_check(args: argparse.Namespace) -> int:
         if len(problems) > _MAX_REJECTED_SHOWN:
             print(f"  ... and {len(problems) - _MAX_REJECTED_SHOWN} more (use --json for all)")
     return EXIT_OK
+
+
+def _cmd_checkup(args: argparse.Namespace) -> int:
+    from .checkup import build_checkup, checkup_to_dict, format_checkup, verify_checkup
+
+    report = load_transactions(args.csv, StatementOptions.from_args(args))
+    _notice(report, args)
+    checkup = build_checkup(report.transactions)
+    problems = verify_checkup(checkup, report.transactions)
+    if args.json:
+        print(json.dumps(checkup_to_dict(checkup, problems), indent=2))
+    elif problems:
+        print("The check-up could not be verified: " + "; ".join(problems), file=sys.stderr)
+    else:
+        print(format_checkup(checkup))
+    return EXIT_UNVERIFIED if problems else EXIT_OK
 
 
 def _format_import_report(report: dict[str, object]) -> str:
@@ -579,6 +601,10 @@ def _build_parser() -> argparse.ArgumentParser:
     check = sub.add_parser("check", help="validate a CSV and show which months it covers")
     add_data_args(check)
     check.set_defaults(handler=_cmd_check)
+
+    checkup = sub.add_parser("checkup", help="review savings, regular bills, price rises and double charges")
+    add_data_args(checkup)
+    checkup.set_defaults(handler=_cmd_checkup)
 
     imp = sub.add_parser("import", help="convert a PDF/text statement to CSV, proven against its balances")
     imp.add_argument("statement", help="statement file (.pdf or .txt)")
