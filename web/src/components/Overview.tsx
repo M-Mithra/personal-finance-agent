@@ -119,16 +119,25 @@ function Month({ data, month, loading, day, onOpen }: {
   const close = () => onOpen(null);
   const moved = data?.transfers;
   const biggest = data?.largest.items[0];
+  const onlyIn = data ? isOnlyIn(data) : false;
+  const payer = data?.received?.payers[0];
   return (
     <section className="month kpi-hero" aria-busy={loading}>
       <div className="month-words">
         <h1 className="month-title">{monthLabel(month, true)}</h1>
-        <div className="kpi-value">{data ? money(data.summary.total, data.currency) : <span className="skeleton month-skeleton" />}</div>
-        {data && <Story data={data} />}
+        <div className="kpi-value">{data ? money(onlyIn ? data.income : data.summary.total, data.currency) : <span className="skeleton month-skeleton" />}</div>
+        {data && (onlyIn
+          ? <p className="story"><b>Money in.</b> {payer && data.received!.payers.length > 1 ? <>Most came from <b>{payer.name}</b>. </> : payer && <>All of it came from <b>{payer.name}</b>. </>}Nothing was spent.</p>
+          : <Story data={data} />)}
         {data && (
           <dl className="month-facts">
-            <div><dt>Money in</dt><dd>{money(data.income, data.currency)}</dd></div>
-            <div><dt>Payments made</dt><dd>{data.summary.count}</dd></div>
+            {onlyIn ? <>
+              <div><dt>Payments received</dt><dd>{data.received!.count}</dd></div>
+              <div><dt>Spent</dt><dd>{money(data.summary.total, data.currency)}</dd></div>
+            </> : <>
+              <div><dt>Money in</dt><dd>{money(data.income, data.currency)}</dd></div>
+              <div><dt>Payments made</dt><dd>{data.summary.count}</dd></div>
+            </>}
             {biggest && <div><dt>Biggest payment<span>{biggest.merchant ?? biggest.description}</span></dt><dd>{money(biggest.amount, data.currency)}</dd></div>}
             {moved && moved.count > 0 && (
               <div><dt>Moved to your own accounts<span>Not counted as spending</span></dt><dd>{money(moved.total, data.currency)}</dd></div>
@@ -142,11 +151,45 @@ function Month({ data, month, loading, day, onOpen }: {
   );
 }
 
+/** A month with money coming in and nothing spent, common for a savings account. */
+function isOnlyIn(data: OverviewData): boolean {
+  return data.summary.count === 0 && (data.received?.count ?? 0) > 0;
+}
+
+function People({ items, currency, lit }: { items: OverviewData["merchants"]["items"]; currency?: string | null; lit?: Set<string> }) {
+  return (
+    <ol className="rank-list">
+      {items.map((m, i) => (
+        <li key={m.name} className={lit?.has(m.name) ? "lit" : undefined}>
+          <span className="rank">{i + 1}</span>
+          <span className="rank-name" title={m.name}>{m.name}<span className="faint"> · {m.count}</span></span>
+          <span className="num">{money(m.total, currency)}</span>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+function Payments({ items, currency, who, lit }: { items: OverviewData["largest"]["items"]; currency?: string | null; who: string; lit?: Set<string> }) {
+  return (
+    <table className="table">
+      <thead><tr><th>Date</th><th>{who}</th><th className="right">Amount</th></tr></thead>
+      <tbody>{items.map((e) => (
+        <tr key={e.id} className={lit?.has(e.id) ? "lit" : undefined}>
+          <td className="muted" style={{ whiteSpace: "nowrap", paddingRight: 12 }}>{longDate(e.date)}</td>
+          <td title={e.description}><span className="desc">{e.merchant ?? e.description}</span><span className="sub">{[e.category, e.merchant && e.merchant !== e.description && !isBankReference(e.description) ? e.description : null].filter(Boolean).join(" · ")}</span></td>
+          <td className="right">{money(e.amount, currency)}</td>
+        </tr>
+      ))}</tbody>
+    </table>
+  );
+}
+
 /** One line for the whole page; a card speaks up only if its own check did not pass. */
 function Checked({ data }: { data: OverviewData }) {
   const all = [data.summary, data.categories, data.merchants, data.largest].every((part) => part.trust === "verified")
     && (!data.comparison || data.comparison.trust === "verified");
-  if (!all) return null;
+  if (!all || data.summary.count === 0) return null;
   return <p className="checked-line"><Icon.Check size={14} strokeWidth={2.6} />Every spending total here was calculated twice, in two different ways, and matched.</p>;
 }
 
@@ -167,6 +210,8 @@ export function Overview({ dataset, month, data, loading, onMonth }: {
   const day = chosen?.month === month ? data?.days?.find((d) => d.day === chosen.day) ?? null : null;
   const paid = new Set(day?.payments?.filter((p) => !p.moved).flatMap((p) => [p.id, p.merchant ?? p.description]));
   const named = !data || data.categories.items.length > 0;
+  const spent = !data || data.summary.count > 0;
+  const payerList = data?.received?.payers ?? [];
 
   return (
     <section className="board" aria-label="Overview" aria-busy={loading}>
@@ -176,7 +221,7 @@ export function Overview({ dataset, month, data, loading, onMonth }: {
         onOpen={(next) => setChosen(next === null ? null : { month, day: next })} />
       {data && data.summary.trust !== "verified" && <TrustChip trust={data.summary.trust} />}
 
-      <div className={named ? "grid-2" : undefined}>
+      {spent && <><div className={named ? "grid-2" : undefined}>
         {named && <Card title="Where it went"
           action={<span style={{ display: "flex", gap: 6, alignItems: "center" }}>
             <Doubt trust={data?.categories.trust} /><ViewToggle table={categoryTable} onChange={setCategoryTable} />
@@ -199,36 +244,24 @@ export function Overview({ dataset, month, data, loading, onMonth }: {
 
         <Card title="Who you paid" action={<Doubt trust={data?.merchants.trust} />}>
           {!data ? <div className="skeleton" style={{ height: 180 }} /> : (
-            <ol className="rank-list">
-              {data.merchants.items.map((m, i) => (
-                <li key={m.name} className={paid.has(m.name) ? "lit" : undefined}>
-                  <span className="rank">{i + 1}</span>
-                  <span className="rank-name" title={m.name}>{m.name}<span className="faint"> · {m.count}</span></span>
-                  <span className="num">{money(m.total, currency)}</span>
-                </li>
-              ))}
-            </ol>
+            <People items={data.merchants.items} currency={currency} lit={paid} />
           )}
         </Card>
       </div>
 
       <Card title="Biggest payments" action={<Doubt trust={data?.largest.trust} />}>
         {!data ? <div className="skeleton" style={{ height: 160 }} /> : (
-          <table className="table">
-            <thead><tr><th>Date</th><th>Paid to</th><th className="right">Amount</th></tr></thead>
-            <tbody>{data.largest.items.map((e) => (
-              <tr key={e.id} className={paid.has(e.id) ? "lit" : undefined}>
-                <td className="muted" style={{ whiteSpace: "nowrap", paddingRight: 12 }}>{longDate(e.date)}</td>
-                <td title={e.description}><span className="desc">{e.merchant ?? e.description}</span><span className="sub">{[e.category, e.merchant && e.merchant !== e.description && !isBankReference(e.description) ? e.description : null].filter(Boolean).join(" · ")}</span></td>
-                <td className="right">{money(e.amount, currency)}</td>
-              </tr>
-            ))}</tbody>
-          </table>
+          <Payments items={data.largest.items} currency={currency} who="Paid to" lit={paid} />
         )}
-      </Card>
+      </Card></>}
+      {payerList.length > 0 && <Card title="Who paid you"><People items={payerList} currency={currency} /></Card>}
+      {!spent && data!.received && data!.received.count > 1 && (
+        <Card title="Biggest amounts received"><Payments items={data!.received.largest} currency={currency} who="From" /></Card>
+      )}
+      {!spent && payerList.length === 0 && <p className="card-sub">Nothing was spent or received this month.</p>}
       </div>
       {data && <Checked data={data} />}
-      {!named && <p className="card-sub">This file has no spending categories. {dataset.kind === "statement" && "Bank statements leave them out. "}A CSV with a category column adds them here.</p>}
+      {!named && spent && <p className="card-sub">This file has no spending categories. {dataset.kind === "statement" && "Bank statements leave them out. "}A CSV with a category column adds them here.</p>}
       {data?.mixed_currencies && (
         <p className="card-sub">Your data has more than one currency; this view shows {currency} only. Totals are never added across currencies.</p>
       )}
