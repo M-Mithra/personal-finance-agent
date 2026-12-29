@@ -277,6 +277,11 @@ def answer(question: str, transactions: Sequence[Transaction], client=None,
     received = answer_money_in(question, transactions)
     if received is not None:
         return received
+    from .pace import answer_pace
+
+    paced = answer_pace(question, transactions)
+    if paced is not None:
+        return paced
     from .by_amount import answer_by_amount
 
     listed = answer_by_amount(question, transactions)
