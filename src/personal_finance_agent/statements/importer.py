@@ -23,7 +23,7 @@ from ..data import REQUIRED_COLUMNS
 from ..models import Direction
 from .parse import Line, StatementError, parse_lines
 from .printed import has_hidden_copy, read_printed_pages
-from .reconcile import Reconciliation, reconcile
+from .reconcile import Reconciliation, ReconciliationStatus, reconcile
 
 __all__ = ["ImportResult", "import_lines", "import_statement", "read_statement_lines"]
 
@@ -230,6 +230,13 @@ def import_lines(lines: list[Line], *, source_name: str = "statement", currency:
         raise StatementError("the statement does not state its currency; pass currency= (CLI: --currency)")
 
     reconciliation = reconcile(statement, date_order=date_order, year=year, account_type=account_type)
+    if (account_type is None and reconciliation.account_type == "card"
+            and reconciliation.status is ReconciliationStatus.FAILED):
+        # Wording can mislead (a bank advertising its credit card). The printed
+        # balances cannot: charges raise a card's balance and lower a bank's.
+        as_bank = reconcile(statement, date_order=date_order, year=year, account_type="bank")
+        if as_bank.status is ReconciliationStatus.RECONCILED:
+            reconciliation = as_bank
     reconciliation.currency = resolved_currency
     if reconciliation.account_type == "card":
         _set_aside_instalment_conversions(reconciliation)

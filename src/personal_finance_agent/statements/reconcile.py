@@ -48,7 +48,11 @@ _MAX_UNKNOWN_IN_SEGMENT = 14  # 2**14 sign combinations at most
 
 _TRANSFER = re.compile(
     r"\b(transfer|xfer|trf|to savings|from savings|to checking|from checking|"
-    r"credit card payment|card payment|own account)\b",
+    r"own account)\b"
+    # Paying a card's bill. "Debit card payment" and "card payment to SHOP" are purchases.
+    r"|\b(credit ?card|cc) (bill ?)?(payment|pymt|pmt|autopay|bill)\b(?! (fees?|charges?)\b)"
+    r"|\b(payment|bill ?pay(ment)?) (to|for|of) (\w+ )?credit ?card\b"
+    r"|(?<!debit )\bcard (bill )?(payment|autopay)\b(?! (to|at|fees?|charges?)\b)",
     re.IGNORECASE,
 )
 _REFUND = re.compile(r"\b(refund\w*|reversal|returned|chargeback|reimburse\w*)\b", re.IGNORECASE)
