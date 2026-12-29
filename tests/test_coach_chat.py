@@ -53,6 +53,15 @@ class TestConversation(unittest.TestCase):
         _, client = talk("cafe?", call("find_payments", {"name": "cafe"}), say("USD 220.00 in all."))
         self.assertEqual(last_result(client)["result"]["total"], "220.00")
 
+    def test_a_change_shows_what_rose_and_what_fell(self) -> None:
+        rows = [*ROWS, tx("n1", 5, "30.00", merchant="Unsorted", category=None), tx("t1", 6, "75.00", month=9, merchant="Bus", category="Transport")]
+        _, client = talk("Why?", call("month_overview", {"month": "2025-09"}), say("Transport rose."), rows=rows)
+        change = last_result(client)["result"]["compared_with_month_before"]
+        self.assertEqual([(g["name"], g["before"], g["now"], g["by"]) for g in change["groups_up"]],
+                         [("Transport", "0.00", "75.00", "75.00"), ("Dining", "100.00", "160.00", "60.00")])
+        self.assertEqual([(g["name"], g["by"]) for g in change["groups_down"]], [("without a group", "30.00"), ("Groceries", "20.00")])
+        self.assertEqual((change["groups_up_total"], change["groups_down_total"], change["difference"]), ("135.00", "50.00", "85.00"))
+
     def test_a_goal_is_only_offered(self) -> None:
         reply, _ = talk("limit dining to 100", call("propose_goal", {"kind": "group", "name": "dining", "amount": "100"}), say("Press the button if you like it."))
         self.assertEqual(reply.proposal, {"kind": "group", "name": "Dining", "amount": "100.00", "currency": "USD"})
