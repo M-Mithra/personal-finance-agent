@@ -20,6 +20,7 @@ API (JSON):
                                      optional ?currency=&date_order=&year=&account_type=
     GET  /api/overview?month=YYYY-MM verified month overview
     POST /api/files/remove           {"key": 1}
+    POST /api/plan                   {"month": "YYYY-MM", "goals": [...]}; nothing is stored
     POST /api/moves                  {"id": "...", "same": true|false|null}
     POST /api/categories             {"payee": "...", "group": "Dining"|null}
     POST /api/ask                    {"question": "...", "provider": null|"ollama"|"gemini",
@@ -68,6 +69,7 @@ from ..cli import (
 )
 from ..config import AppConfig
 from ..follow_up import complete_question
+from ..coach import GoalError, build_plan, parse_goals
 from ..models import Direction
 from ..own_accounts import OWN, SPENDING, PayeeFileError, forget, payee_key, payee_name, remember
 from ..runtime.state import ResponseStatus
@@ -311,6 +313,8 @@ class _Handler(BaseHTTPRequestHandler):
             return self._remove_file()
         if url.path == "/api/moves":
             return self._moves()
+        if url.path == "/api/plan":
+            return self._plan()
         if url.path == "/api/payees":
             return self._payees()
         if url.path == "/api/categories":
@@ -391,6 +395,25 @@ class _Handler(BaseHTTPRequestHandler):
             else:
                 self.app.use_sample(load_transactions(None), "Sample data")
             return self._send_json(HTTPStatus.OK, self.app.summary())
+
+    def _plan(self) -> None:
+        """Progress on the goals the page keeps, and amounts for "what if". Nothing is stored."""
+        data = self._read_json()
+        if data is None:
+            return None
+        try:
+            goals = parse_goals(data.get("goals"))
+        except GoalError as exc:
+            return self._error(HTTPStatus.BAD_REQUEST, str(exc))
+        with self.app.lock:
+            transactions = self.app.report.transactions
+        month = data.get("month")
+        if month not in {f"{t.date:%Y-%m}" for t in transactions}:
+            return self._error(HTTPStatus.NOT_FOUND, "no data for that month")
+        plan = build_plan(transactions, month, goals)
+        if plan is None:
+            return self._error(HTTPStatus.UNPROCESSABLE_ENTITY, "the figures could not be confirmed")
+        return self._send_json(HTTPStatus.OK, plan)
 
     def _moves(self) -> None:
         """The user's answer to "is this the same money?"; ``null`` takes it back."""

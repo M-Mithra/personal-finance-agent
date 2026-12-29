@@ -10,6 +10,7 @@ from collections import Counter
 from collections.abc import Sequence
 from decimal import Decimal
 
+from ..coach import build_story
 from ..models import Direction, Period, Transaction
 from ..money_in import payers
 from ..notices import find_notices
@@ -70,6 +71,7 @@ def dataset_summary(report, source_name: str) -> dict[str, object]:
         "questions_for_user": [q.to_dict() for q in report.questions],
         "own_payees": _own_payees(report),
         "notices": find_notices(transactions),
+        "story": build_story(transactions),
         "outlook": outlook_to_dict(build_outlook(transactions)),
         "sorted_by_user": list(report.sorted_by_user),
         "groups": list(GROUPS) if report.sorts else [],  # to choose from; empty when the file has its own

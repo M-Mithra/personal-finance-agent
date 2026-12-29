@@ -1,5 +1,5 @@
 import { ONLINE } from "./where";
-import type { Answer, Dataset, Health, Overview, StatementReport, TaxInputs, TaxPack, TaxProfile, TaxResult } from "./types";
+import type { Goal, Plan, Answer, Dataset, Health, Overview, StatementReport, TaxInputs, TaxPack, TaxProfile, TaxResult } from "./types";
 
 export class ApiError extends Error {
   constructor(
@@ -56,6 +56,12 @@ export const api = {
       body: file,
     });
   },
+  plan: (month: string, goals: Goal[]) =>
+    request<Plan>("/api/plan", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ month, goals }),
+    }),
   removeFile: (key: number) =>
     request<Dataset>("/api/files/remove", {
       method: "POST",

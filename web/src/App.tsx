@@ -3,13 +3,36 @@ import { ApiError, api } from "./api";
 import { AskPanel } from "./components/AskPanel";
 import { DataPanel } from "./components/DataPanel";
 import { Overview } from "./components/Overview";
+import { Plan } from "./components/Plan";
 import { TaxBoard, TaxEmpty } from "./components/TaxBoard";
 import { TaxInputsPanel } from "./components/TaxInputs";
 import { Icon, Segmented } from "./components/ui";
 import { DEVICE, ONLINE } from "./where";
-import type { Dataset, Health, Overview as OverviewData, TaxInputs, TaxPack, TaxResult } from "./types";
+import type { Dataset, Goal, Health, Overview as OverviewData, TaxInputs, TaxPack, TaxResult } from "./types";
 
-type View = "spending" | "tax";
+type View = "spending" | "plan" | "tax";
+const asView = (value: string | null): View => (value === "tax" || value === "plan" ? value : "spending");
+
+const GOAL_KINDS = new Set(["all", "group", "payee", "save"]);
+
+/** Goals stay in this browser; the file itself is never stored. */
+function useGoals() {
+  const [goals, setGoals] = useState<Goal[]>(() => {
+    try {
+      const saved: unknown = JSON.parse(localStorage.getItem("pfa-goals") ?? "[]");
+      return Array.isArray(saved) ? saved.filter((g) => GOAL_KINDS.has(g?.kind) && typeof g.name === "string" && Number(g.amount) > 0 && /^[A-Z]{3}$/.test(g.currency)).slice(0, 20) : [];
+    } catch { return []; }
+  });
+  const change = useCallback((next: Goal[]) => {
+    const kept = next.slice(-20);
+    setGoals(kept);
+    try {
+      if (kept.length) localStorage.setItem("pfa-goals", JSON.stringify(kept));
+      else localStorage.removeItem("pfa-goals");
+    } catch { /* storage unavailable: kept until the page closes */ }
+  }, []);
+  return [goals, change] as const;
+}
 
 const CURRENCY_JURISDICTION: Record<string, string> = { INR: "IN", USD: "US", GBP: "UK", AUD: "AU" };
 
@@ -161,7 +184,9 @@ export function App() {
   const [overview, setOverview] = useState<OverviewData | null>(null);
   const [loading, setLoading] = useState(false);
   const [fatal, setFatal] = useState<string | null>(null);
-  const [view, setView] = useState<View>(params.get("view") === "tax" ? "tax" : "spending");
+  const [view, setView] = useState<View>(asView(params.get("view")));
+  const [goals, setGoals] = useGoals();
+  const [draft, setDraft] = useState<{ id: number; goal: Goal } | null>(null);
   const [packs, setPacks] = useState<TaxPack[]>([]);
   const [taxInputs, setTaxInputs] = useState<TaxInputs | null>(null);
   const [taxResult, setTaxResult] = useState<TaxResult | null>(null);
@@ -225,7 +250,7 @@ export function App() {
 
   useEffect(() => {
     const url = new URL(window.location.href);
-    if (view === "tax") url.searchParams.set("view", "tax");
+    if (view !== "spending") url.searchParams.set("view", view);
     else url.searchParams.delete("view");
     window.history.replaceState(window.history.state, "", url);
   }, [view]);
@@ -275,7 +300,7 @@ export function App() {
           </div>
         </div>
         <Segmented label="View" value={view} onChange={setView}
-          options={[{ value: "spending", label: "Spending" }, { value: "tax", label: "Tax" }]} />
+          options={[{ value: "spending", label: "Spending" }, { value: "plan", label: "Plan" }, { value: "tax", label: "Tax" }]} />
         <div className="topbar-spacer" />
         {health && <span className="faint" style={{ fontSize: 12 }}>v{health.version}</span>}
         <ThemeToggle />
@@ -286,7 +311,7 @@ export function App() {
           <div className="alert alert-bad" role="alert"><div className="alert-title"><Icon.Alert size={16} />Can't load</div><p>{fatal}</p></div>
         </main>
       ) : (
-        <main className="layout" style={askWidth ? { "--ask-width": `${askWidth}px` } as CSSProperties : undefined}>
+        <main className={`layout${view === "plan" ? " layout-plan" : ""}`} style={askWidth ? { "--ask-width": `${askWidth}px` } as CSSProperties : undefined}>
           {view === "tax" ? (
             taxInputs ? (
               <TaxInputsPanel packs={packs} dataset={dataset} inputs={taxInputs} busy={taxBusy} error={taxError}
@@ -301,9 +326,17 @@ export function App() {
           ) : <DataPanel dataset={dataset} onLoaded={adopt} />}
           {view === "tax" ? (
             taxResult ? <TaxBoard result={taxResult} /> : <TaxEmpty onSample={() => void loadTaxSample()} busy={taxBusy} />
+          ) : view === "plan" && dataset && month ? (
+            <Plan dataset={dataset} month={month} goals={goals} draft={draft} onMonth={setMonth} onGoals={setGoals} />
           ) : dataset && month ? (
             <Overview dataset={dataset} month={month} data={overview?.month === month ? overview : null}
               loading={loading} onMonth={setMonth}
+              goalCount={goals.length} onPlan={() => { setView("plan"); window.scrollTo(0, 0); }}
+              onGoal={(goal) => {
+                setDraft((d) => ({ id: (d?.id ?? 0) + 1, goal: { ...goal, amount: "", currency: dataset.currency ?? "" } }));
+                setView("plan");
+                window.scrollTo(0, 0);
+              }}
               onGroup={async (payee, group) => adopt(await api.group(payee, group))}
               onAsk={(question) => { setRequest((r) => ({ id: (r?.id ?? 0) + 1, question })); if (window.matchMedia(NARROW).matches) sheet.show(); }} />
           ) : (
@@ -323,7 +356,7 @@ export function App() {
             {...(sheet.open ? { role: "dialog", "aria-modal": true, "aria-label": "Ask" } : {})}>
             <AskResizer onWidth={setAskWidth} />
             <AskPanel onClose={sheet.hide} dataset={dataset} providers={health?.providers ?? []} initialQuestion={params.get("q")} request={request}
-              mode={view} taxReady={Boolean(taxResult)} jurisdiction={taxResult?.report.pack.jurisdiction ?? null} />
+              mode={view === "tax" ? "tax" : "spending"} taxReady={Boolean(taxResult)} jurisdiction={taxResult?.report.pack.jurisdiction ?? null} />
           </div>
         </main>
       )}
