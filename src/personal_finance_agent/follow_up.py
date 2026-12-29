@@ -15,7 +15,8 @@ from .checkup import checkup_topic
 from .left_out import explain_left_out
 from .models import Direction, Transaction
 from .money_in import answer_money_in, spell_months
-from .runtime.state import IntentStatus
+from .pace import answer_pace
+from .runtime.state import IntentStatus, ResponseStatus
 from .runtime.understanding import (
     MONTH_NAMES, default_year_for, merchants_in, months_in, periods_in, understand,
 )
@@ -113,6 +114,9 @@ def complete_question(question: str, previous: str | None, transactions: Sequenc
     """The full question a follow-up stands for, or ``None`` when it needs no completing."""
     if not previous or not transactions or is_tax_question(question) or is_tax_question(previous):
         return None
+    paced = answer_pace(question, transactions)
+    if paced is not None and paced.response_status is ResponseStatus.VERIFIED:
+        return None  # "when did I pay rent?" is complete: the month before it is not meant
     previous = spell_months(previous)
     text = spell_months(question).strip()
     body = _LEAD_RE.sub("", text).strip(" ?.!,")

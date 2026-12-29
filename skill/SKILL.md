@@ -124,6 +124,7 @@ When converting:
 - Payments above or below an amount: "Any payment bigger than 5000 in September?"
 - Comparisons: "Compare August and September."
 - Money that came in: "How much money came in during August?", "Who paid me in August?" or "How much did I receive from Acme in August?" Refunds and moves between the user's own accounts are left out. Banks shorten names, so two payers can appear as one.
+- Averages and dates: "What was my average spend in August?", "How much do I spend a month on groceries?", "Which day did I spend the most in August?" or "When did I last pay the gym?" The answer says what it divided by; keep that when you report it.
 - What comes next: "What bills are coming up?", "When is my next salary?" or "How much will I spend this month?" It goes by what already repeated monthly and counts from the last day in the file, not from today. Always pass on that these are expected dates and, for the month-end figure, an **estimate**; never present them as facts.
 - Changes: "Why did my September spending go up?" It compares with the previous month and lists the categories and merchants that moved most.
 

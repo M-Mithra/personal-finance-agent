@@ -19,7 +19,7 @@ from .money_in import spell_months
 from .runtime.understanding import MONTH_NAMES, merchants_in, months_in, periods_in
 from .tax.advisor import is_tax_question
 
-__all__ = ["correct_spelling", "rephrase"]
+__all__ = ["correct_spelling", "find_subject", "month_words", "rephrase"]
 
 _NOT_OURS_RE = re.compile(r"\b(?:can|could|may|might|shall) (?:i|we)\b|\bwho(?:'s| has| have)? (?:paid|pays)\b", re.I)
 
@@ -60,11 +60,11 @@ _WHEN_RE = re.compile(rf"\b(?:20\d\d-\d{{1,2}}|(?:{'|'.join(_MONTHS)})(?:,?\s+20
 _VAGUE_RE = re.compile(r"\b(?:last|this|past|previous|next|current) (?:month|year|week)\b|\b(?:today|yesterday|weeks?|years?|days?)\b", re.I)
 
 
-def _find(names: Sequence[str], text: str) -> tuple[str, str] | None:
-    """The one name of the data that the text mentions, and the words used for it."""
+def _find(names: Sequence[str], text: str) -> str | None:
+    """The one name of the data that the text mentions."""
     found = [n for n in names if re.search(rf"(?<!\w){re.escape(n)}(?!\w)", text, re.I)]
     found = [n for n in found if not any(n != other and n.lower() in other.lower() for other in found)]
-    return (found[0], found[0]) if len(found) == 1 else None
+    return found[0] if len(found) == 1 else None
 
 
 def correct_spelling(text: str, transactions: Sequence[Transaction]) -> str:
@@ -85,33 +85,43 @@ def correct_spelling(text: str, transactions: Sequence[Transaction]) -> str:
     return re.sub(r"[A-Za-z]+", fix, text)
 
 
+def month_words(text: str) -> str:
+    """The text without the months it names."""
+    return _WHEN_RE.sub(" ", text)
+
+
+def find_subject(text: str, transactions: Sequence[Transaction]) -> tuple[tuple[str, str] | None, str | None]:
+    """The shop or group named, as (field, name), and the other words; ``(None, None)`` when two are named."""
+    shops = merchants_in(transactions)
+    groups = sorted({t.category for t in transactions if t.category and t.direction is Direction.EXPENSE})
+    for group in groups:
+        for other in _GROUPS.get(group.lower(), ()):
+            text, n = re.subn(rf"\b{re.escape(other)}\b", group, text, count=1, flags=re.I)
+            if n:
+                break
+    shop, group = _find(shops, text), _find(groups, text)
+    if shop and group and shop.lower() != group.lower():
+        return None, None
+    name = group or shop
+    if not name:
+        return None, text
+    rest = re.sub(rf"(?<!\w){re.escape(name)}(?!\w)", " ", text, flags=re.I)
+    return ("category" if group else "merchant", name), rest
+
+
 def rephrase(question: str, transactions: Sequence[Transaction]) -> str | None:
     """The known question this one stands for, or ``None``."""
     if not transactions or is_tax_question(question) or _NOT_OURS_RE.search(question):
         return None
-    shops = merchants_in(transactions)
-    groups = sorted({t.category for t in transactions if t.category and t.direction is Direction.EXPENSE})
     text = correct_spelling(spell_months(question.replace("’", "'")), transactions)
     data_months = months_in(transactions)
     named = [p.label for p in periods_in(text, transactions)]
-    rest = _WHEN_RE.sub(" ", text)
+    rest = month_words(text)
 
-    # One shop or group, if the question names it.
-    subject = None
-    for group in groups:
-        for other in _GROUPS.get(group.lower(), ()):
-            rest, n = re.subn(rf"\b{re.escape(other)}\b", group, rest, count=1, flags=re.I)
-            if n:
-                break
-    shop, group = _find(shops, rest), _find(groups, rest)
-    if shop and group and shop[0].lower() != group[0].lower():
+    found, rest = find_subject(rest, transactions)
+    if found is None and rest is None:
         return None  # two things named: which one is meant is not ours to guess
-    if group:
-        subject = f"on {group[0].lower()}"
-    elif shop:
-        subject = f"at {shop[0]}"
-    if subject:
-        rest = re.sub(rf"(?<!\w){re.escape((group or shop)[1])}(?!\w)", " ", rest, flags=re.I)
+    subject = None if found is None else f"on {found[1].lower()}" if found[0] == "category" else f"at {found[1]}"
 
     used = set(re.findall(r"[a-z]+", re.sub(r"'s\b|'", "", rest.lower())))
     if re.search(r"\d", rest) or used - _FILLER - _ASKS_ALL:
