@@ -143,6 +143,8 @@ function AnswerCard({ turn, model }: { turn: Turn; model: string | null }) {
     return <div className="alert alert-bad" role="alert"><div className="alert-title"><Icon.Alert size={16} />Couldn't answer</div><p>{turn.error}</p></div>;
   }
   if (!a) return <Working model={model} />;
+  // The extra steps are already in the list of checks above.
+  const notes = a.notes.filter((n) => !n.startsWith("follow-up action added"));
   const check = checkLabel(a, model);
   return (
     <article className="answer">
@@ -162,7 +164,7 @@ function AnswerCard({ turn, model }: { turn: Turn; model: string | null }) {
                 })}
               </ul>
             )}
-            {a.notes.length > 0 && <ul className="notes">{a.notes.map((n, i) => <li key={i}>{readable(n)}</li>)}</ul>}
+            {notes.length > 0 && <ul className="notes">{notes.map((n, i) => <li key={i}>{readable(n)}</li>)}</ul>}
             {a.model && <p className="faint">The check covers amounts. Read {model ?? "the model"}'s explanations with care.</p>}
             <details className="work-log">
               <summary>Technical log</summary>

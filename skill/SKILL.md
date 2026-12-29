@@ -121,6 +121,7 @@ When converting:
 - Categories: "Break down my September spending by category."
 - Merchants: "Where did I spend the most in August?" or "How much did I spend at FreshMart in August?"
 - Largest expenses: "What were my biggest expenses in September?"
+- Payments above or below an amount: "Any payment bigger than 5000 in September?"
 - Comparisons: "Compare August and September."
 - Changes: "Why did my September spending go up?" It compares with the previous month and lists the categories and merchants that moved most.
 

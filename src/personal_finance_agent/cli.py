@@ -260,6 +260,11 @@ def answer(question: str, transactions: Sequence[Transaction], client=None,
     explained = explain_left_out(question, transactions)
     if explained is not None:
         return explained
+    from .by_amount import answer_by_amount
+
+    listed = answer_by_amount(question, transactions)
+    if listed is not None:
+        return listed
     state = _spending_answer(question, transactions, client, config)
     note = left_out_note(state, transactions)
     if note:

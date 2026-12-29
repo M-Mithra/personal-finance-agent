@@ -83,8 +83,8 @@ browser ── React app (static, built by Vite) ──fetch /api/*──▶ htt
 - **DNS rebinding:** requests whose `Host` header isn't this server get 403.
 - **Cross-site requests:** POSTs with a foreign `Origin` get 403, so a website open in the browser can't load files into the agent or ask questions.
 - **Uploads:** at most 20 MB, and only `.csv`, `.pdf` or `.txt`. They are written to a private temporary file just long enough to parse, then deleted, and error messages never reveal the temporary path.
-- **No persistence:** the dataset and the tax inputs live in server memory only; nothing is filed or sent anywhere. The browser stores only the theme choice.
-- **No external requests:** no web fonts, CDNs or analytics. The UI uses system fonts and inline SVG icons.
+- **No persistence:** the dataset and the tax inputs live in server memory only; nothing is filed. Answers about own-account payees are saved on this computer (`~/.personal-finance-agent/payees.json`). The browser stores only the theme and the width of the chat.
+- **No external requests from the page:** no web fonts, CDNs or analytics. Only the optional Gemini mode sends anything out, from the local server, after the user accepts a notice of what is sent. The UI uses system fonts and inline SVG icons.
 - **Static files:** only files inside the built app directory are served. Path traversal falls back to the app's index page.
 
 ## 6. Tests and scripts

@@ -52,9 +52,9 @@ Exit codes: `0` answered or asked a clarifying question, `1` unusable file or co
 
 ### Web UI
 
-`serve` opens a local web interface on `http://localhost:8765`. Load a CSV or PDF statement, see a verified overview of each month, and ask questions. Every answer shows its proof trail (understood → planned → computed → verified), and "Show the work" reveals the tool evidence and trace. Statements display their reconciliation as a printed receipt. It runs only on your computer: it binds to localhost, refuses cross-site requests, and makes no external requests.
+`serve` opens a local web interface on `http://localhost:8765`. Load a CSV or PDF statement, see a verified overview of each month, and ask questions. Open "Amounts checked" under an answer to see what was calculated and how it was checked. Statements display their reconciliation as a printed receipt. The page runs on your computer: it binds to localhost and refuses cross-site requests. It sends nothing out unless you set up Gemini and switch it on, and it tells you what Gemini gets before you do.
 
-![Web UI: an answer with its proof trail and evidence](docs/images/ui-answer.png)
+![Web UI: a month at a glance and an answer with its checks open](docs/images/ui-answer.png)
 
 The **Tax** tab prepares a return from a taxpayer profile, your bank data and an optional AIS / 26AS / 1099 / P60 CSV. It shows tax under every option, the return form, deadlines, flags, the AIS match, a sourced computation sheet and lawful savings, and lets you download the workpaper. Press "Try the India example" to see it work.
 
@@ -208,7 +208,7 @@ Run the full test suite (offline, deterministic, no model needed):
 uv run python -m unittest discover -s tests
 ```
 
-Current test suite: **677 tests: 675 pass, 2 skipped** (the live-provider tests, off by default). LLM-loop and CLI tests use the scripted `FakeLLMClient`.
+Current test suite: **684 tests: 682 pass, 2 skipped** (the live-provider tests, off by default). LLM-loop and CLI tests use the scripted `FakeLLMClient`.
 
 Live provider tests call real models and only run when you opt in:
 
