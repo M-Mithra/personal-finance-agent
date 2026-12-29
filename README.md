@@ -208,7 +208,7 @@ Run the full test suite (offline, deterministic, no model needed):
 uv run python -m unittest discover -s tests
 ```
 
-Current test suite: **685 tests: 683 pass, 2 skipped** (the live-provider tests, off by default). LLM-loop and CLI tests use the scripted `FakeLLMClient`.
+Current test suite: **690 tests: 688 pass, 2 skipped** (the live-provider tests, off by default). LLM-loop and CLI tests use the scripted `FakeLLMClient`.
 
 Live provider tests call real models and only run when you opt in:
 
@@ -269,6 +269,17 @@ Detailed documentation is in the `docs/` directory:
 - **Verification is part of the system** — Important outputs are checked against data
 - **Evaluation-driven development** — Agent quality is assessed through defined cases, not impressions
 - **Documentation as an engineering artifact** — Decisions and reasoning are recorded as the system evolves
+
+## Online Version
+
+The same page can run as a plain website, with no server: the Python package runs inside the visitor's browser (Pyodide, in a web worker), so an uploaded statement stays on their device. Model providers are off, and answers about a visitor's own accounts are forgotten when the page is closed.
+
+```bash
+(cd web && npm ci)
+uv run python scripts/build_online.py     # -> dist/online/, about 14 MB, for any static host
+```
+
+PDFs whose hidden text differs from the printed text need the text recognition built into macOS, so the online version refuses them.
 
 ## Agent Skill
 

@@ -6,6 +6,7 @@ import { Overview } from "./components/Overview";
 import { TaxBoard, TaxEmpty } from "./components/TaxBoard";
 import { TaxInputsPanel } from "./components/TaxInputs";
 import { Icon, Segmented } from "./components/ui";
+import { DEVICE, ONLINE } from "./where";
 import type { Dataset, Health, Overview as OverviewData, TaxInputs, TaxPack, TaxResult } from "./types";
 
 type View = "spending" | "tax";
@@ -204,7 +205,7 @@ export function App() {
           <span className="brand-mark"><Icon.Shield size={18} /></span>
           <div>
             <div className="brand-name">Personal Finance Agent</div>
-            <div className="brand-tag">Runs on your computer</div>
+            <div className="brand-tag">Runs on your {DEVICE}</div>
           </div>
         </div>
         <Segmented label="View" value={view} onChange={setView}
@@ -239,6 +240,7 @@ export function App() {
               loading={loading} onMonth={setMonth} />
           ) : (
             <section className="board">
+              {ONLINE && <p className="starting" role="status">Getting things ready. The first visit can take a little while.</p>}
               <div className="skeleton" style={{ height: 40, width: 220 }} />
               <div className="skeleton" style={{ height: 120 }} />
               <div className="skeleton" style={{ height: 240 }} />

@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { ApiError, api } from "../api";
 import { ITEM, answerLines, money, monthLabel, monthName, readable, splitFigures, type Row } from "../format";
+import { DEVICE } from "../where";
 import type { Answer, Dataset, Evidence, Provider } from "../types";
 import { Icon, Segmented } from "./ui";
 
 interface Turn { id: number; question: string; answer?: Answer; error?: string; provider: string | null }
 
-const LOCAL = "On this computer";
+const LOCAL = `On this ${DEVICE}`;
 
 function providerName(providers: Provider[], id: string | null): string {
   return id === null ? LOCAL : (providers.find((p) => p.id === id)?.label ?? id).split(" · ")[0];
@@ -130,7 +131,7 @@ function evidenceLabel(e: Evidence): string {
 
 function checkLabel(a: Answer, model: string | null): { text: string; tone: "good" | "warn" } | null {
   if (a.response_status === "verified") {
-    if (a.termination_reason === "model_fallback") return { text: "Worked out and checked on this computer", tone: "good" };
+    if (a.termination_reason === "model_fallback") return { text: `Worked out and checked on this ${DEVICE}`, tone: "good" };
     return { text: a.model && model ? `Amounts checked · worded by ${model}` : "Amounts checked", tone: "good" };
   }
   if (a.response_status === "ambiguous" || a.response_status === "unsupported") return null; // the reply says it all
@@ -327,7 +328,7 @@ export function AskPanel({ dataset, providers, initialQuestion, mode = "spending
           <span>{provider === "gemini"
             ? <>Google gets totals and shop names, not your statement. <button type="button" className="link-button" onClick={() => setPending("gemini")}>See what is sent</button></>
             : tax ? "Private. Estimates to review with a CA or CPA; nothing is filed or paid."
-              : "Private. Nothing leaves this computer."}</span>
+              : `Private. Nothing leaves this ${DEVICE}.`}</span>
         </p>
       </form>
       {pending && !tax && (

@@ -619,3 +619,6 @@ details.work[open] > summary .work-chevron { transform: rotate(90deg); }
 .payee-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 .payee-own { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 13px; }
 .payee-own span { min-width: 0; overflow-wrap: anywhere; }
+
+/* Online version: shown while the app itself loads */
+.starting { margin: 0; color: var(--ink-2, inherit); font-size: 15px; }

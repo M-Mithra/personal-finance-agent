@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import { ApiError, api, type StatementOptions } from "../api";
 import { longDate, money } from "../format";
+import { DEVICE } from "../where";
 import type { Dataset, StatementReport } from "../types";
 import { Card, Icon } from "./ui";
 
@@ -166,7 +167,7 @@ export function DataPanel({ dataset, onLoaded }: { dataset: Dataset | null; onLo
           </div>
         </details>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 12 }}>
-          <span className="privacy-line" style={{ marginTop: 0 }}><Icon.Lock size={13} />Stays on this computer</span>
+          <span className="privacy-line" style={{ marginTop: 0 }}><Icon.Lock size={13} />Stays on this {DEVICE}</span>
           <button type="button" className="button button-ghost button-small" disabled={busy || dataset?.kind === "sample"} onClick={() => void run(api.useSample)}>Try the sample</button>
         </div>
         {failure && <div style={{ marginTop: 12 }}><StatementFailure message={failure.message} report={failure.report} /></div>}

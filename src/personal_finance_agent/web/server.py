@@ -96,6 +96,7 @@ class AppState:
     clients: dict[str, Any] = field(default_factory=dict)
     tax_inputs: TaxInputs | None = None
     tax: Any = None  # TaxContext validated from tax_inputs; passed to the advisor
+    models: bool = True  # False in the online version, which has no model providers
 
     def set_tax_inputs(self, inputs: TaxInputs | None) -> None:
         """Validate and adopt tax inputs (raises TaxInputError)."""
@@ -114,6 +115,10 @@ class AppState:
                 base_url=self.config.ollama_base_url, timeout=self.config.timeout,
             )
         return self.clients[provider]
+
+
+_DETERMINISTIC = {"id": None, "label": "Deterministic", "available": True,
+                  "note": "no model; answers computed and verified locally"}
 
 
 def _providers(config: AppConfig) -> list[dict[str, object]]:
@@ -135,8 +140,7 @@ def _providers(config: AppConfig) -> list[dict[str, object]]:
     gemini_note = ("sends your question, totals, categories and payee names to Google" if gemini_ok else
                    "needs GEMINI_API_KEY" if genai_installed else "needs the 'gemini' extra")
     return [
-        {"id": None, "label": "Deterministic", "available": True,
-         "note": "no model; answers computed and verified locally"},
+        _DETERMINISTIC,
         {"id": "ollama", "label": f"Ollama · {config.model if config.provider == 'ollama' and config.model else DEFAULT_MODELS['ollama']}",
          "available": ollama_ok, "note": ollama_note},
         {"id": "gemini", "label": f"Gemini · {config.model if config.provider == 'gemini' and config.model else DEFAULT_MODELS['gemini']}",
@@ -210,8 +214,8 @@ class _Handler(BaseHTTPRequestHandler):
             return self._error(HTTPStatus.FORBIDDEN, "unexpected Host header")
         url = urllib.parse.urlsplit(self.path)
         if url.path == "/api/health":
-            return self._send_json(HTTPStatus.OK, {"version": __version__,
-                                                   "providers": _providers(self.app.config)})
+            providers = _providers(self.app.config) if self.app.models else [_DETERMINISTIC]
+            return self._send_json(HTTPStatus.OK, {"version": __version__, "providers": providers})
         if url.path == "/api/dataset":
             with self.app.lock:
                 return self._send_json(HTTPStatus.OK, dataset_summary(self.app.report, self.app.source_name))
@@ -343,7 +347,7 @@ class _Handler(BaseHTTPRequestHandler):
             return self._error(HTTPStatus.BAD_REQUEST, "question is required")
         if len(question) > 500:
             return self._error(HTTPStatus.BAD_REQUEST, "question is too long (500 characters max)")
-        if provider not in {None, "ollama", "gemini"}:
+        if provider not in ({None, "ollama", "gemini"} if self.app.models else {None}):
             return self._error(HTTPStatus.BAD_REQUEST, "unknown provider")
         try:
             client = self.app.client_for(provider)
