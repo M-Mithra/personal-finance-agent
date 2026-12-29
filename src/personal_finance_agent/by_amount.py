@@ -35,6 +35,8 @@ _TOTAL_RE = re.compile(
     rf"\b(?:my|total|all)\s+(?:monthly\s+)?(?:expenses|payments|bills)\s+(?:(?:is|was|were|go|goes|went|come|came|add|"
     rf"added|exceed\w*|cross\w*|been|total\w*|together|in \w+(?: \d+)? (?:was|were|went))\b)|"
     rf"\b(?:should|can i|could i|invest\w*|loan|budget|afford|why)\b", re.I)
+# Money that came in: an answer about spending would be the wrong one.
+_RECEIVED_RE = re.compile(r"\b(?:receiv\w+|came in|deposit\w*|credited|incoming|(?:paid|sent) me)\b", re.I)
 _SCALE = {"": 1, "k": 1000, "l": 100_000}
 
 
@@ -46,7 +48,7 @@ def _whole(transactions: Sequence[Transaction]) -> Period:
 def answer_by_amount(question: str, transactions: Sequence[Transaction]) -> AgentState | None:
     """Answer a question about single payments above or below an amount, or ``None``."""
     found = _LIMIT_RE.search(question)
-    if (not found or not transactions or _TOTAL_RE.search(question) or not _ONE_PAYMENT_RE.search(question)
+    if (not found or not transactions or _RECEIVED_RE.search(question) or _TOTAL_RE.search(question) or not _ONE_PAYMENT_RE.search(question)
             or re.match(rf"\s*{_NOUN}\b", question[found.end():], re.I)):
         return None
     word = found["word"].lower()

@@ -345,7 +345,8 @@ def generate_response(state: AgentState) -> str:
         return (
             "I can't help with that. I can answer questions about your recorded "
             "spending: totals, categories, merchants, largest expenses, and how "
-            "one month compares with another."
+            "one month compares with another. I can also say how much money came "
+            "in, and who it came from."
         )
 
     if state.response_status is ResponseStatus.AMBIGUOUS:

@@ -18,6 +18,10 @@ function suggestionsFor(dataset: Dataset | null): string[] {
   if (!months.length) return [];
   const last = monthName(months[months.length - 1]);
   const prev = months.length > 1 ? monthName(months[months.length - 2]) : null;
+  const spent = Number(dataset?.monthly_spending.find((m) => m.month === months[months.length - 1])?.total ?? 0) > 0;
+  if (!spent && dataset?.directions.income) {
+    return [`How much money came in during ${last}?`, `Who paid me in ${last}?`, `What was my biggest deposit in ${last}?`];
+  }
   return [
     `Where did I spend the most in ${last}?`,
     prev ? `Why did my ${last} spending change?` : `How much did I spend in ${last}?`,
@@ -315,7 +319,7 @@ export function AskPanel({ onClose, dataset, providers, initialQuestion, mode = 
       <form className="composer" onSubmit={(e) => { e.preventDefault(); void ask(draft); }}>
         <div className="composer-box">
           <label htmlFor="question" className="sr-only">Your question</label>
-          <textarea id="question" rows={1} value={draft} maxLength={500} placeholder={tax ? "Ask a tax question" : "Where did my money go?"}
+          <textarea id="question" rows={1} value={draft} maxLength={500} placeholder={tax ? "Ask a tax question" : suggestions[0] ?? "Ask a question"}
             onChange={(e) => setDraft(e.target.value)}
             onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void ask(draft); } }} />
           <button type="submit" className="button button-primary send" disabled={busy || !draft.trim()} aria-label="Ask">

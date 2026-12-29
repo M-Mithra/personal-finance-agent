@@ -11,6 +11,7 @@ from collections.abc import Sequence
 from decimal import Decimal
 
 from ..models import Direction, Period, Transaction
+from ..money_in import payers
 from ..own_accounts import payee_name
 from ..runtime.checks import verify_for
 from ..runtime.tools import execute_tool
@@ -130,6 +131,7 @@ def month_overview(transactions: Sequence[Transaction], month: str) -> dict[str,
     total = summary.total
     in_month = [t for t in transactions if period.contains(t.date) and t.currency == currency]
     transfers = [t.amount for t in in_month if t.direction is Direction.TRANSFER]
+    received = [t for t in in_month if t.direction is Direction.INCOME]
     return {
         "month": period.label,
         "currency": currency,
@@ -163,7 +165,13 @@ def month_overview(transactions: Sequence[Transaction], month: str) -> dict[str,
                 for entry in largest.largest
             ],
         },
-        "income": _money(sum((t.amount for t in transactions if period.contains(t.date)
-                              and t.direction is Direction.INCOME and t.currency == currency),
-                             Decimal("0"))),
+        "income": _money(sum((t.amount for t in received), Decimal("0"))),
+        "received": {
+            "count": len(received),
+            "payers": [{"name": name, "total": _money(amount), "count": count}
+                       for name, amount, count in payers(received)[:8]],
+            "largest": [{"id": t.transaction_id, "amount": _money(t.amount), "merchant": t.merchant,
+                         "description": t.description, "category": t.category, "date": t.date.isoformat()}
+                        for t in sorted(received, key=lambda t: (-t.amount, t.date, t.transaction_id))[:5]],
+        },
     }

@@ -260,6 +260,11 @@ def answer(question: str, transactions: Sequence[Transaction], client=None,
     explained = explain_left_out(question, transactions)
     if explained is not None:
         return explained
+    from .money_in import answer_money_in
+
+    received = answer_money_in(question, transactions)
+    if received is not None:
+        return received
     from .by_amount import answer_by_amount
 
     listed = answer_by_amount(question, transactions)

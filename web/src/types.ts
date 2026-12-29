@@ -101,6 +101,7 @@ export interface Overview {
     items: { id: string; amount: string; merchant: string | null; description: string; category: string | null; date: string }[];
   };
   income: string;
+  received?: { count: number; payers: Overview["merchants"]["items"]; largest: Overview["largest"]["items"] };
   days?: Day[];
   transfers?: { count: number; total: string };
 }

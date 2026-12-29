@@ -24,6 +24,7 @@ __all__ = [
     "apply_understanding",
     "default_year_for",
     "merchants_in",
+    "periods_in",
     "understand",
     "MONTH_NAMES",
     "DEFAULT_YEAR",
@@ -547,6 +548,14 @@ def _extract_periods(normalized: str, default_year: int = DEFAULT_YEAR) -> tuple
             year = following[0] if following else (preceding[-1] if preceding else default_year)
         periods.append(_period_for_month(year, month))
     return tuple(periods)
+
+
+def periods_in(request: str, transactions) -> tuple[object, ...]:
+    """The months a request names, whatever else it asks about."""
+    request, _ = _spell_out_year(request, months_in(transactions))
+    normalized = f" {request.strip().lower()} "
+    periods = _extract_periods(normalized, default_year_for(transactions) or DEFAULT_YEAR)
+    return tuple(dict.fromkeys(_expand_range(normalized, periods)))
 
 
 def default_year_for(transactions) -> int | None:

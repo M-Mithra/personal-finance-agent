@@ -123,6 +123,7 @@ When converting:
 - Largest expenses: "What were my biggest expenses in September?"
 - Payments above or below an amount: "Any payment bigger than 5000 in September?"
 - Comparisons: "Compare August and September."
+- Money that came in: "How much money came in during August?", "Who paid me in August?" or "How much did I receive from Acme in August?" Refunds and moves between the user's own accounts are left out. Banks shorten names, so two payers can appear as one.
 - Changes: "Why did my September spending go up?" It compares with the previous month and lists the categories and merchants that moved most.
 
 - Months together: "How much did I spend in August and September combined?"
