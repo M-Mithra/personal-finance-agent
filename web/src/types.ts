@@ -71,6 +71,32 @@ export interface Dataset {
   /** Groups to choose from when the tool sorts this file; empty when it has its own categories. */
   groups?: string[];
   sorted_by_user?: string[];
+  /** The user's files, oldest first; empty for a sample. */
+  files: LoadedFile[];
+  file_notes: string[];
+  moves: Move[];
+}
+
+export interface LoadedFile {
+  key: number;
+  name: string;
+  transactions: number;
+  date_range: [string, string] | null;
+  statement: StatementReport | null;
+}
+
+/** Money that left one file's account and may have reached another's. `same` is the user's answer. */
+export interface Move {
+  id: string;
+  amount: string;
+  currency: string;
+  out_date: string;
+  in_date: string;
+  to: string;
+  from: string;
+  out_file: string;
+  in_file: string;
+  same: boolean | null;
 }
 
 export interface Notice { kind: string; title: string; detail: string; question: string | null }

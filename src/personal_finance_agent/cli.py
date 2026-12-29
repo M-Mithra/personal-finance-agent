@@ -72,6 +72,7 @@ class DataReport:
     statement: dict[str, object] | None = None  # reconciliation report for PDF/text statements
     own_transfers: int = 0                 # rows the user's saved answers turned into transfers
     questions: tuple[Question, ...] = ()   # large payments only the user can explain
+    batches: tuple[int, ...] = ()          # rows from each file, when several are loaded together
     sorts: bool = False                    # the file has no categories, so the tool sorts it
     sorted_by_user: tuple[str, ...] = ()   # payees in this file whose group the user chose
     as_loaded: tuple[Transaction, ...] | None = None  # before saved answers, so one can be undone
@@ -162,7 +163,7 @@ def with_answers(report: DataReport) -> DataReport:
         raise CLIError(str(exc)) from exc
     original = report.transactions if report.as_loaded is None else report.as_loaded
     transactions, changed = apply_answers(original, answers)
-    transactions, sorts = sort_transactions(transactions, groups)
+    transactions, sorts = sort_transactions(transactions, groups, report.batches)
     return replace(report, transactions=transactions, as_loaded=original, own_transfers=changed, sorts=sorts,
                    sorted_by_user=tuple(sorted({payee_name(t) for t in transactions if payee_key(payee_name(t)) in groups}))
                    if sorts else (),

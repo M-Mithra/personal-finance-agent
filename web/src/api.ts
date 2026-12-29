@@ -48,7 +48,7 @@ export const api = {
   useSample: () => request<Dataset>("/api/dataset/sample", { method: "POST" }),
   overview: (month: string) => request<Overview>(`/api/overview?month=${encodeURIComponent(month)}`),
   upload: (file: File, options: StatementOptions) => {
-    const query = new URLSearchParams();
+    const query = new URLSearchParams({ add: "1" });
     for (const [key, value] of Object.entries(options)) if (value) query.set(key, String(value));
     return request<Dataset>(`/api/dataset/upload?${query}`, {
       method: "POST",
@@ -56,6 +56,18 @@ export const api = {
       body: file,
     });
   },
+  removeFile: (key: number) =>
+    request<Dataset>("/api/files/remove", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ key }),
+    }),
+  move: (id: string, same: boolean | null) =>
+    request<Dataset>("/api/moves", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id, same }),
+    }),
   payee: (payee: string, kind: "own" | "spending" | "forget") =>
     request<Dataset>("/api/payees", {
       method: "POST",

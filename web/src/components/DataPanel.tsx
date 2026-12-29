@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import { ApiError, api, type StatementOptions } from "../api";
 import { longDate, money } from "../format";
 import { DEVICE } from "../where";
-import type { Dataset, StatementReport } from "../types";
+import type { Dataset, Move, StatementReport } from "../types";
 import { Card, Icon } from "./ui";
 
 function Receipt({ report }: { report: StatementReport }) {
@@ -30,6 +30,20 @@ function Receipt({ report }: { report: StatementReport }) {
   );
 }
 
+function Proof({ report }: { report: StatementReport }) {
+  return (
+    <>
+      <Receipt report={report} />
+      {report.notes.length > 0 && (
+        <details className="options">
+          <summary>{report.notes.length} note{report.notes.length > 1 ? "s" : ""} to review</summary>
+          <ul className="notes">{report.notes.map((n) => <li key={n}>{n}</li>)}</ul>
+        </details>
+      )}
+    </>
+  );
+}
+
 function StatementFailure({ message, report }: { message: string; report?: StatementReport }) {
   const failed = report?.checks.filter((c) => !c.passed) ?? [];
   return (
@@ -53,6 +67,8 @@ function StatementFailure({ message, report }: { message: string; report?: State
   );
 }
 
+type Failure = { message: string; report?: StatementReport };
+
 type Answer = (payee: string, kind: "own" | "spending" | "forget") => void;
 
 function PayeeQuestions({ dataset, busy, onAnswer }: { dataset: Dataset; busy: boolean; onAnswer: Answer }) {
@@ -67,7 +83,7 @@ function PayeeQuestions({ dataset, busy, onAnswer }: { dataset: Dataset; busy: b
             <p>
               <strong>{money(q.amount, q.currency)}</strong> went to <strong>{q.payee}</strong>{" "}
               {q.payments === "1" ? `on ${longDate(q.date)}` : `in ${q.payments} payments, the latest on ${longDate(q.date)}`}.
-              {" "}That is {q.percent_of_spending}% of the spending in this file, and it is counted as spending for now.
+              {" "}That is {q.percent_of_spending}% of the spending in {dataset.files.length > 1 ? "these files" : "this file"}, and it is counted as spending for now.
             </p>
             <div className="payee-actions">
               <button type="button" className="button" disabled={busy} onClick={() => onAnswer(q.payee, "own")}>My own account</button>
@@ -86,62 +102,115 @@ function PayeeQuestions({ dataset, busy, onAnswer }: { dataset: Dataset; busy: b
   );
 }
 
+function MoveQuestions({ moves, busy, onAnswer }: { moves: Move[]; busy: boolean; onAnswer: (id: string, same: boolean | null) => void }) {
+  if (moves.length === 0) return null;
+  return (
+    <Card title="Between your files" subtitle="The same amount left one and reached another">
+      <div className="payee-list">
+        {moves.map((m) => m.same === null ? (
+          <div className="alert alert-warn" key={m.id}>
+            <div className="alert-title"><Icon.Alert size={16} />Is this the same money?</div>
+            <p>
+              <strong>{money(m.amount, m.currency)}</strong> went to <strong>{m.to}</strong> on {longDate(m.out_date)} ({m.out_file}), and
+              the same amount came from <strong>{m.from}</strong> on {longDate(m.in_date)} ({m.in_file}). For now it counts as spending and as income.
+            </p>
+            <div className="payee-actions">
+              <button type="button" className="button" disabled={busy} onClick={() => onAnswer(m.id, true)}>Yes, I moved it</button>
+              <button type="button" className="button" disabled={busy} onClick={() => onAnswer(m.id, false)}>No, two payments</button>
+            </div>
+          </div>
+        ) : (
+          <div className="payee-own" key={m.id}>
+            <span><strong>{money(m.amount, m.currency)}</strong> on {longDate(m.out_date)} {m.same ? "moved between your accounts, so it is not spending or income." : "is counted as two separate payments."}</span>
+            <button type="button" className="button button-ghost" disabled={busy} aria-label={`Undo for ${money(m.amount, m.currency)}`} onClick={() => onAnswer(m.id, null)}>Undo</button>
+          </div>
+        ))}
+      </div>
+    </Card>
+  );
+}
+
 export function DataPanel({ dataset, onLoaded }: { dataset: Dataset | null; onLoaded: (dataset: Dataset) => void }) {
   const input = useRef<HTMLInputElement>(null);
   const [over, setOver] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [failure, setFailure] = useState<{ message: string; report?: StatementReport } | null>(null);
+  const [failures, setFailures] = useState<Failure[]>([]);
   const [options, setOptions] = useState<StatementOptions>({});
 
   async function run(task: () => Promise<Dataset>) {
     setBusy(true);
-    setFailure(null);
+    setFailures([]);
     try {
       onLoaded(await task());
     } catch (error) {
       const e = error as ApiError;
-      setFailure({ message: e.message, report: e.statement });
+      setFailures([{ message: e.message, report: e.statement }]);
     } finally {
       setBusy(false);
     }
   }
 
-  function upload(files: FileList | null) {
-    const file = files?.[0];
-    if (file) void run(() => api.upload(file, options));
+  async function upload(chosen: FileList | null) {
+    // One at a time; a file that can't be used doesn't stop the others.
+    const list = Array.from(chosen ?? []);
+    setBusy(true);
+    setFailures([]);
+    const failed: Failure[] = [];
+    for (const file of list) {
+      try {
+        onLoaded(await api.upload(file, options));
+      } catch (error) {
+        const e = error as ApiError;
+        failed.push({ message: list.length > 1 ? `${file.name}: ${e.message}` : e.message, report: e.statement });
+      }
+    }
+    setFailures(failed);
+    setBusy(false);
   }
 
-  const statement = dataset?.statement;
+  const files = dataset?.files ?? [];
+  const statements = files.filter((file) => file.statement);
   return (
     <aside className="rail" aria-label="Your data">
-      <Card title={dataset && dataset.kind !== "sample" ? "Your file" : "Add your statement"}
+      <Card title={dataset && dataset.kind !== "sample" ? (files.length > 1 ? "Your files" : "Your file") : "Add your statement"}
         subtitle={dataset?.kind === "sample" ? "You are looking at made-up sample data" : undefined}>
-        {dataset && dataset.kind !== "sample" && (
-          <div className="file-now">
-            <Icon.File size={20} />
-            <div>
-              <div className="source-name">{dataset.source}</div>
-              <div className="faint">
-                {dataset.transactions} transactions
-                {dataset.date_range && <>, {longDate(dataset.date_range[0])} to {longDate(dataset.date_range[1])}</>}
-              </div>
-              {dataset.rejected_rows > 0 && <div className="tone-warn">{dataset.rejected_rows} rows could not be read and are left out</div>}
-            </div>
-          </div>
+        {files.length > 0 && (
+          <ul className="file-list">
+            {files.map((file) => (
+              <li className="file-now" key={file.key}>
+                <Icon.File size={20} />
+                <div>
+                  <div className="source-name">{file.name}</div>
+                  <div className="faint">
+                    {file.transactions} transactions
+                    {file.date_range && <>, {longDate(file.date_range[0])} to {longDate(file.date_range[1])}</>}
+                  </div>
+                </div>
+                <button type="button" className="icon-button" disabled={busy} aria-label={`Remove ${file.name}`} title="Remove this file"
+                  onClick={() => void run(() => api.removeFile(file.key))}><Icon.X size={15} /></button>
+              </li>
+            ))}
+          </ul>
+        )}
+        {dataset && dataset.kind !== "sample" && dataset.rejected_rows > 0 && (
+          <p className="tone-warn">{dataset.rejected_rows} rows could not be read and are left out</p>
+        )}
+        {dataset && dataset.file_notes.length > 0 && (
+          <ul className="file-notes">{dataset.file_notes.map((note) => <li key={note}>{note}</li>)}</ul>
         )}
         <div
           className={`dropzone${dataset && dataset.kind !== "sample" ? " dropzone-small" : ""}${over ? " over" : ""}`}
           onDragOver={(e) => { e.preventDefault(); setOver(true); }}
           onDragLeave={() => setOver(false)}
-          onDrop={(e) => { e.preventDefault(); setOver(false); upload(e.dataTransfer.files); }}
+          onDrop={(e) => { e.preventDefault(); setOver(false); void upload(e.dataTransfer.files); }}
         >
           <span className="dropzone-icon"><Icon.Upload size={22} /></span>
-          <strong>{dataset && dataset.kind !== "sample" ? "Drop another file to replace it" : "Drop a PDF or CSV here"}</strong>
+          <strong>{dataset && dataset.kind !== "sample" ? "Add another month or account" : "Drop your PDFs or CSVs here"}</strong>
           <span className="dropzone-hint">A PDF is used only if its own balances add up</span>
           <button type="button" className="button" disabled={busy} onClick={() => input.current?.click()} style={{ marginTop: 6 }}>
             <Icon.File size={15} />{busy ? "Checking…" : "Choose file"}
           </button>
-          <input ref={input} type="file" accept=".csv,.pdf,.txt" hidden onChange={(e) => { upload(e.target.files); e.target.value = ""; }} />
+          <input ref={input} type="file" accept=".csv,.pdf,.txt" hidden multiple onChange={(e) => { void upload(e.target.files); e.target.value = ""; }} />
         </div>
         <details className="options">
           <summary>Wrong dates or currency?</summary>
@@ -170,20 +239,23 @@ export function DataPanel({ dataset, onLoaded }: { dataset: Dataset | null; onLo
           <span className="privacy-line" style={{ marginTop: 0 }}><Icon.Lock size={13} />Stays on this {DEVICE}</span>
           <button type="button" className="button button-ghost button-small" disabled={busy || dataset?.kind === "sample"} onClick={() => void run(api.useSample)}>Try the sample</button>
         </div>
-        {failure && <div style={{ marginTop: 12 }}><StatementFailure message={failure.message} report={failure.report} /></div>}
+        {failures.map((failure) => <div key={failure.message} style={{ marginTop: 12 }}><StatementFailure message={failure.message} report={failure.report} /></div>)}
       </Card>
+
+      {dataset && <MoveQuestions moves={dataset.moves} busy={busy} onAnswer={(id, same) => void run(() => api.move(id, same))} />}
 
       {dataset && <PayeeQuestions dataset={dataset} busy={busy} onAnswer={(payee, kind) => void run(() => api.payee(payee, kind))} />}
 
-      {statement && (
-        <Card title="Statement check" subtitle="Every row proven against the printed balances">
-          <Receipt report={statement} />
-          {statement.notes.length > 0 && (
-            <details className="options">
-              <summary>{statement.notes.length} note{statement.notes.length > 1 ? "s" : ""} to review</summary>
-              <ul className="notes">{statement.notes.map((n) => <li key={n}>{n}</li>)}</ul>
-            </details>
-          )}
+      {statements.length > 0 && (
+        <Card title={statements.length > 1 ? "Statement checks" : "Statement check"} subtitle="Every row proven against the printed balances">
+          {statements.map(({ key, name, statement }) => statement && (
+            statements.length === 1 ? <Proof key={key} report={statement} /> : (
+              <details className="options proof" key={key}>
+                <summary>{name}: {statement.reconciled ? "adds up" : statement.status}</summary>
+                <Proof report={statement} />
+              </details>
+            )
+          ))}
         </Card>
       )}
     </aside>

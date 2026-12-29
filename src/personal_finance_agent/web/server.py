@@ -16,8 +16,11 @@ API (JSON):
     GET  /api/dataset                what is loaded
     POST /api/dataset/sample         load the bundled sample data
     POST /api/dataset/upload         body = file bytes; X-Filename header;
+                                     ?add=1 keeps the files already loaded;
                                      optional ?currency=&date_order=&year=&account_type=
     GET  /api/overview?month=YYYY-MM verified month overview
+    POST /api/files/remove           {"key": 1}
+    POST /api/moves                  {"id": "...", "same": true|false|null}
     POST /api/categories             {"payee": "...", "group": "Dining"|null}
     POST /api/ask                    {"question": "...", "provider": null|"ollama"|"gemini",
                                       "previous": the question before it, for follow-ups}
@@ -65,9 +68,11 @@ from ..cli import (
 )
 from ..config import AppConfig
 from ..follow_up import complete_question
+from ..models import Direction
 from ..own_accounts import OWN, SPENDING, PayeeFileError, forget, payee_key, payee_name, remember
 from ..runtime.state import ResponseStatus
 from ..sorting import GROUPS, save_group
+from ..together import Combined, LoadedFile, combine
 from ..runtime.llm_loop import summarise_observation_for_llm
 from .overview import dataset_summary, month_overview
 from .tax_api import (
@@ -86,6 +91,7 @@ __all__ = ["AppState", "create_server", "STATIC_DIR"]
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 MAX_UPLOAD_BYTES = 20 * 1024 * 1024
 MAX_JSON_BYTES = 64 * 1024
+MAX_FILES = 24
 MAX_TAX_JSON_BYTES = 1024 * 1024
 _LOCAL_HOSTS = {"127.0.0.1", "localhost", "[::1]", "::1"}
 
@@ -102,6 +108,44 @@ class AppState:
     tax_inputs: TaxInputs | None = None
     tax: Any = None  # TaxContext validated from tax_inputs; passed to the advisor
     models: bool = True  # False in the online version, which has no model providers
+
+    files: list[LoadedFile] = field(default_factory=list)  # the user's files, oldest first; empty for a sample
+    combined: Combined | None = None
+    moves: dict[str, bool] = field(default_factory=dict)  # answers to "is this the same money?"
+    next_key: int = 1
+
+    def __post_init__(self) -> None:
+        if not self.report.is_sample:
+            self.use_files([LoadedFile(0, self.source_name, self.report)])
+
+    def use_sample(self, report: DataReport, name: str) -> None:
+        self.files, self.combined, self.moves = [], None, {}
+        self.report, self.source_name = report, name
+
+    def use_files(self, files: list[LoadedFile]) -> None:
+        """Work with these files together (raises CLIError and changes nothing if they can't be)."""
+        combined = combine(files, self.moves)
+        self.files, self.combined, self.report = files, combined, combined.report
+        names = [file.name for file in files]
+        self.source_name = names[0] if len(names) == 1 else f"{len(names)} files"
+
+    def add_file(self, name: str, report: DataReport, keep: bool) -> None:
+        self.use_files([*(self.files if keep else []), LoadedFile(self.next_key, name, report)])
+        self.next_key += 1
+
+    def summary(self) -> dict[str, object]:
+        """The dataset as the page shows it, with the files behind it."""
+        now = {t.transaction_id: t.direction for t in self.report.transactions}
+        moves = [m for m in (self.combined.moves if self.combined else ())
+                 if m.same or {now.get(m.out.transaction_id), now.get(m.into.transaction_id)} == {Direction.EXPENSE, Direction.INCOME}]
+        return {
+            **dataset_summary(self.report, self.source_name),
+            "files": [{"key": f.key, "name": f.name, "transactions": len(f.report.transactions),
+                       "date_range": list(f.report.date_range) if f.report.date_range else None,
+                       "statement": f.report.statement} for f in self.files],
+            "file_notes": list(self.combined.notes) if self.combined else [],
+            "moves": [m.to_dict() for m in moves],
+        }
 
     def set_tax_inputs(self, inputs: TaxInputs | None) -> None:
         """Validate and adopt tax inputs (raises TaxInputError)."""
@@ -223,7 +267,7 @@ class _Handler(BaseHTTPRequestHandler):
             return self._send_json(HTTPStatus.OK, {"version": __version__, "providers": providers})
         if url.path == "/api/dataset":
             with self.app.lock:
-                return self._send_json(HTTPStatus.OK, dataset_summary(self.app.report, self.app.source_name))
+                return self._send_json(HTTPStatus.OK, self.app.summary())
         if url.path == "/api/overview":
             month = urllib.parse.parse_qs(url.query).get("month", [""])[0]
             with self.app.lock:
@@ -258,10 +302,14 @@ class _Handler(BaseHTTPRequestHandler):
         if url.path == "/api/dataset/sample":
             report = load_transactions(None)
             with self.app.lock:
-                self.app.report, self.app.source_name = report, "Sample data"
-                return self._send_json(HTTPStatus.OK, dataset_summary(report, "Sample data"))
+                self.app.use_sample(report, "Sample data")
+                return self._send_json(HTTPStatus.OK, self.app.summary())
         if url.path == "/api/dataset/upload":
             return self._upload(url)
+        if url.path == "/api/files/remove":
+            return self._remove_file()
+        if url.path == "/api/moves":
+            return self._moves()
         if url.path == "/api/payees":
             return self._payees()
         if url.path == "/api/categories":
@@ -319,8 +367,46 @@ class _Handler(BaseHTTPRequestHandler):
         finally:
             temp.unlink(missing_ok=True)
         with self.app.lock:
-            self.app.report, self.app.source_name = report, name
-            return self._send_json(HTTPStatus.OK, dataset_summary(report, name))
+            keep = option("add") == "1"
+            if keep and len(self.app.files) >= MAX_FILES:
+                return self._error(HTTPStatus.BAD_REQUEST, f"{MAX_FILES} files at most; remove one first")
+            try:
+                self.app.add_file(name, report, keep)
+            except CLIError as exc:
+                return self._error(HTTPStatus.UNPROCESSABLE_ENTITY, str(exc))
+            return self._send_json(HTTPStatus.OK, self.app.summary())
+
+    def _remove_file(self) -> None:
+        """Take one file out; without any, the sample is shown."""
+        data = self._read_json()
+        if data is None:
+            return None
+        with self.app.lock:
+            left = [f for f in self.app.files if f.key != data.get("key")]
+            if len(left) == len(self.app.files):
+                return self._error(HTTPStatus.NOT_FOUND, "no such file")
+            if left:
+                self.app.use_files(left)
+            else:
+                self.app.use_sample(load_transactions(None), "Sample data")
+            return self._send_json(HTTPStatus.OK, self.app.summary())
+
+    def _moves(self) -> None:
+        """The user's answer to "is this the same money?"; ``null`` takes it back."""
+        data = self._read_json()
+        if data is None:
+            return None
+        move, same = data.get("id"), data.get("same")
+        if same not in (True, False, None) or isinstance(same, int) and not isinstance(same, bool):
+            return self._error(HTTPStatus.BAD_REQUEST, "same must be true, false or null")
+        with self.app.lock:
+            if not self.app.combined or move not in {m.id for m in self.app.combined.moves}:
+                return self._error(HTTPStatus.NOT_FOUND, "no such payment pair")
+            self.app.moves.pop(move, None)
+            if same is not None:
+                self.app.moves[move] = same
+            self.app.use_files(self.app.files)
+            return self._send_json(HTTPStatus.OK, self.app.summary())
 
     def _payees(self) -> None:
         """Save (or undo) what the user says a payee in the loaded file is."""
@@ -342,7 +428,7 @@ class _Handler(BaseHTTPRequestHandler):
                 self.app.report = with_answers(report)
             except (CLIError, ValueError, OSError) as exc:
                 return self._error(HTTPStatus.INTERNAL_SERVER_ERROR, f"could not save the answer: {exc}")
-            return self._send_json(HTTPStatus.OK, dataset_summary(self.app.report, self.app.source_name))
+            return self._send_json(HTTPStatus.OK, self.app.summary())
 
     def _categories(self) -> None:
         """Save which group a payee belongs to, or go back to the rules with ``null``."""
@@ -361,7 +447,7 @@ class _Handler(BaseHTTPRequestHandler):
                 self.app.report = with_answers(report)
             except (CLIError, PayeeFileError, ValueError, OSError) as exc:
                 return self._error(HTTPStatus.INTERNAL_SERVER_ERROR, f"could not save the answer: {exc}")
-            return self._send_json(HTTPStatus.OK, dataset_summary(self.app.report, self.app.source_name))
+            return self._send_json(HTTPStatus.OK, self.app.summary())
 
     def _ask(self) -> None:
         data = self._read_json()
@@ -400,10 +486,10 @@ class _Handler(BaseHTTPRequestHandler):
         except (TaxInputError, CLIError) as exc:
             return self._error(HTTPStatus.NOT_FOUND, str(exc))
         with self.app.lock:
-            self.app.report, self.app.source_name = report, "Tax sample (India, FY 2025-26)"
+            self.app.use_sample(report, "Tax sample (India, FY 2025-26)")
             self.app.set_tax_inputs(inputs)
             return self._send_json(HTTPStatus.OK, {
-                "dataset": dataset_summary(report, self.app.source_name), "inputs": inputs.to_dict()})
+                "dataset": self.app.summary(), "inputs": inputs.to_dict()})
 
     def _tax_report(self) -> None:
         data = self._read_json(MAX_TAX_JSON_BYTES)
