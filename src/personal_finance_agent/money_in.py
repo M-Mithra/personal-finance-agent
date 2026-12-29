@@ -21,7 +21,7 @@ from .runtime.state import (
 )
 from .runtime.understanding import MONTH_NAMES, months_in, periods_in
 
-__all__ = ["answer_money_in", "payers"]
+__all__ = ["answer_money_in", "payers", "spell_months"]
 
 _SHOWN = 8
 _WHEN = r"(?=\s*(?:[?.!]|$|\b(?:in|during|for|from|this|last|between|on|over)\b))"
@@ -73,6 +73,11 @@ def _is_from(transaction: Transaction, name: str) -> bool:
     return all(re.search(rf"(?<!\w){re.escape(word)}(?!\w)", text, re.I) for word in name.split())
 
 
+def spell_months(text: str) -> str:
+    """"Nov" as "November"."""
+    return _SHORT_MONTH_RE.sub(lambda m: _FULL_MONTH[m[0].lower()[:3]].capitalize(), text)
+
+
 def payers(received: Sequence[Transaction]) -> list[tuple[str, Decimal, int]]:
     """Who paid, how much in all, and how many times; the largest first."""
     groups: dict[str, list[Transaction]] = {}
@@ -91,7 +96,7 @@ def answer_money_in(question: str, transactions: Sequence[Transaction]) -> Agent
     """Answer a question about money received, or ``None`` when it is not one."""
     if not transactions or not _IN_RE.search(question) or _OTHER_RE.search(question):
         return None
-    spelled = _SHORT_MONTH_RE.sub(lambda m: _FULL_MONTH[m[0].lower()[:3]], question)
+    spelled = spell_months(question)
     periods = list(periods_in(spelled, transactions))
     name, kind = _named(question), _KIND_RE.search(question)
     label = kind[0].lower() if kind and not name else ""

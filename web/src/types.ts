@@ -67,7 +67,10 @@ export interface Dataset {
   own_transfers: number;
   own_payees: string[];
   questions_for_user: PayeeQuestion[];
+  notices?: Notice[];
 }
+
+export interface Notice { kind: string; title: string; detail: string; question: string | null }
 
 export interface Day {
   day: number;
@@ -118,6 +121,8 @@ export interface Evidence {
 
 export interface Answer {
   request: string;
+  /** The full question a follow-up was taken as, if it was one. */
+  understood_as?: string | null;
   response: string;
   response_status: ResponseStatus;
   intent: string;

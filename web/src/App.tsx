@@ -154,6 +154,7 @@ export function App() {
   const [askWidth, setAskWidth] = useAskWidth();
   const params = new URLSearchParams(window.location.search);
   const sheet = useAskSheet(params.has("q"));
+  const [request, setRequest] = useState<{ id: number; question: string } | null>(null);
   const [health, setHealth] = useState<Health | null>(null);
   const [dataset, setDataset] = useState<Dataset | null>(null);
   const [month, setMonth] = useState<string | null>(params.get("month"));
@@ -302,7 +303,8 @@ export function App() {
             taxResult ? <TaxBoard result={taxResult} /> : <TaxEmpty onSample={() => void loadTaxSample()} busy={taxBusy} />
           ) : dataset && month ? (
             <Overview dataset={dataset} month={month} data={overview?.month === month ? overview : null}
-              loading={loading} onMonth={setMonth} />
+              loading={loading} onMonth={setMonth}
+              onAsk={(question) => { setRequest((r) => ({ id: (r?.id ?? 0) + 1, question })); if (window.matchMedia(NARROW).matches) sheet.show(); }} />
           ) : (
             <section className="board">
               {ONLINE && <p className="starting" role="status">Getting things ready. The first visit can take a little while.</p>}
@@ -319,7 +321,7 @@ export function App() {
           <div className={`ask-column${sheet.open ? " ask-open" : ""}`} ref={sheet.column}
             {...(sheet.open ? { role: "dialog", "aria-modal": true, "aria-label": "Ask" } : {})}>
             <AskResizer onWidth={setAskWidth} />
-            <AskPanel onClose={sheet.hide} dataset={dataset} providers={health?.providers ?? []} initialQuestion={params.get("q")}
+            <AskPanel onClose={sheet.hide} dataset={dataset} providers={health?.providers ?? []} initialQuestion={params.get("q")} request={request}
               mode={view} taxReady={Boolean(taxResult)} jurisdiction={taxResult?.report.pack.jurisdiction ?? null} />
           </div>
         </main>

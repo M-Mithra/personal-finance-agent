@@ -62,11 +62,11 @@ export const api = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ payee, kind }),
     }),
-  ask: (question: string, provider: string | null) =>
+  ask: (question: string, provider: string | null, previous: string | null = null) =>
     request<Answer>("/api/ask", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ question, provider }),
+      body: JSON.stringify({ question, provider, previous }),
     }),
   taxPacks: () => request<TaxPack[]>("/api/tax/packs"),
   taxStarter: (jurisdiction: string) => request<TaxProfile>(`/api/tax/starter?jurisdiction=${encodeURIComponent(jurisdiction)}`),
