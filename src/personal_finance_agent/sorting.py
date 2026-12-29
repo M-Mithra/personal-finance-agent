@@ -136,9 +136,18 @@ def save_group(name: str, group: str | None) -> None:
 
 
 def sort_transactions(transactions: Iterable[Transaction], answers: dict[str, dict[str, str]],
-                      ) -> tuple[tuple[Transaction, ...], bool]:
-    """Transactions with groups filled in, and whether this file is one the tool sorts."""
+                      batches: Sequence[int] = ()) -> tuple[tuple[Transaction, ...], bool]:
+    """Transactions with groups filled in, and whether this file is one the tool sorts.
+
+    ``batches`` are the row counts of files loaded together; each is judged by itself.
+    """
     rows: Sequence[Transaction] = tuple(transactions)
+    if len(batches) > 1:
+        parts, start = [], 0
+        for size in batches:
+            parts.append(sort_transactions(rows[start:start + size], answers))
+            start += size
+        return tuple(t for part, _ in parts for t in part), any(sorts for _, sorts in parts)
     if any(t.category for t in rows):
         return tuple(rows), False
     result = []

@@ -262,8 +262,13 @@ details.options summary { cursor: pointer; font-size: 12.5px; color: var(--ink-2
 details.options summary::-webkit-details-marker { display: none; }
 .options-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
 
-.file-now { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 11px; font-size: 12.5px; line-height: 1.45; margin-bottom: 14px; }
-.file-now svg { color: var(--accent); margin-top: 1px; }
+.file-list { list-style: none; margin: 0 0 14px; padding: 0; display: grid; gap: 12px; }
+.file-now { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; gap: 11px; font-size: 12.5px; line-height: 1.45; }
+.file-now > svg { color: var(--accent); margin-top: 1px; }
+.file-now .icon-button { width: 30px; height: 30px; }
+.file-now .source-name { font-size: 14px; }
+.file-notes { margin: 0 0 14px; padding: 10px 12px; list-style: none; display: grid; gap: 8px; border-radius: 10px; background: var(--surface-2); color: var(--ink-2); font-size: 12.5px; line-height: 1.45; overflow-wrap: anywhere; }
+.proof summary { overflow-wrap: anywhere; }
 .dropzone-hint { font-size: 12px; }
 .dropzone-small { padding: 14px 12px; }
 .dropzone-small .dropzone-icon, .dropzone-small .dropzone-hint { display: none; }
