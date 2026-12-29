@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { ApiError, api } from "./api";
 import { AskPanel } from "./components/AskPanel";
 import { DataPanel } from "./components/DataPanel";
@@ -86,9 +86,74 @@ function AskResizer({ onWidth }: { onWidth: (width: number | null) => void }) {
   );
 }
 
+const NARROW = "(max-width: 1280px)"; // same width as in styles.css
+
+/** On narrow screens the chat is a sheet over the page, opened from a bar that is always in view. */
+function useAskSheet(openAtStart: boolean) {
+  const [narrow, setNarrow] = useState(() => window.matchMedia(NARROW).matches);
+  const [wanted, setWanted] = useState(openAtStart);
+  const column = useRef<HTMLDivElement>(null);
+  const bar = useRef<HTMLButtonElement>(null);
+  const open = narrow && wanted;
+
+  useEffect(() => {
+    const query = window.matchMedia(NARROW);
+    const change = () => setNarrow(query.matches);
+    query.addEventListener("change", change);
+    return () => query.removeEventListener("change", change);
+  }, []);
+
+  useEffect(() => {
+    const back = () => setWanted(false); // the phone's Back button closes the chat, not the page
+    window.addEventListener("popstate", back);
+    return () => window.removeEventListener("popstate", back);
+  }, []);
+
+  const show = useCallback(() => {
+    window.history.pushState({ ask: true }, "");
+    setWanted(true);
+  }, []);
+  const hide = useCallback(() => {
+    if (window.history.state?.ask) window.history.back();
+    else setWanted(false);
+  }, []);
+
+  useEffect(() => {
+    const sheet = column.current;
+    if (!open || !sheet) return;
+    const behind = document.querySelectorAll(".topbar, .rail, .board, .ask-bar");
+    behind.forEach((el) => el.setAttribute("inert", ""));
+    document.body.style.overflow = "hidden";
+    sheet.querySelector<HTMLElement>(".ask-close")?.focus({ preventScroll: true });
+    // Keep the question box above the on-screen keyboard, which covers fixed elements on iPhones.
+    const view = window.visualViewport;
+    const fit = () => {
+      if (!view) return;
+      sheet.style.setProperty("--keyboard", `${Math.max(0, window.innerHeight - view.height - view.offsetTop)}px`);
+      sheet.style.setProperty("--visible", `${view.height}px`);
+    };
+    const escape = (e: KeyboardEvent) => { if (e.key === "Escape") hide(); };
+    fit();
+    view?.addEventListener("resize", fit);
+    view?.addEventListener("scroll", fit);
+    window.addEventListener("keydown", escape);
+    return () => {
+      view?.removeEventListener("resize", fit);
+      view?.removeEventListener("scroll", fit);
+      window.removeEventListener("keydown", escape);
+      behind.forEach((el) => el.removeAttribute("inert"));
+      document.body.style.overflow = "";
+      bar.current?.focus({ preventScroll: true });
+    };
+  }, [open, hide]);
+
+  return { open, show, hide, column, bar };
+}
+
 export function App() {
   const [askWidth, setAskWidth] = useAskWidth();
   const params = new URLSearchParams(window.location.search);
+  const sheet = useAskSheet(params.has("q"));
   const [health, setHealth] = useState<Health | null>(null);
   const [dataset, setDataset] = useState<Dataset | null>(null);
   const [month, setMonth] = useState<string | null>(params.get("month"));
@@ -161,7 +226,7 @@ export function App() {
     const url = new URL(window.location.href);
     if (view === "tax") url.searchParams.set("view", "tax");
     else url.searchParams.delete("view");
-    window.history.replaceState(null, "", url);
+    window.history.replaceState(window.history.state, "", url);
   }, [view]);
 
   async function loadTaxSample() {
@@ -246,9 +311,15 @@ export function App() {
               <div className="skeleton" style={{ height: 240 }} />
             </section>
           )}
-          <div className="ask-column">
+          <button type="button" className="ask-bar" ref={sheet.bar} onClick={sheet.show} aria-haspopup="dialog">
+            <span>{view === "tax" ? "Ask about your taxes" : "Ask about your money"}</span>
+            <span className="ask-bar-go"><Icon.Send size={16} /></span>
+          </button>
+          {sheet.open && <div className="ask-shade" onClick={sheet.hide} />}
+          <div className={`ask-column${sheet.open ? " ask-open" : ""}`} ref={sheet.column}
+            {...(sheet.open ? { role: "dialog", "aria-modal": true, "aria-label": "Ask" } : {})}>
             <AskResizer onWidth={setAskWidth} />
-            <AskPanel dataset={dataset} providers={health?.providers ?? []} initialQuestion={params.get("q")}
+            <AskPanel onClose={sheet.hide} dataset={dataset} providers={health?.providers ?? []} initialQuestion={params.get("q")}
               mode={view} taxReady={Boolean(taxResult)} jurisdiction={taxResult?.report.pack.jurisdiction ?? null} />
           </div>
         </main>

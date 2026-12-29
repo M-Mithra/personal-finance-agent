@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ApiError, api } from "../api";
 import { ITEM, answerLines, money, monthLabel, monthName, readable, splitFigures, type Row } from "../format";
-import { DEVICE } from "../where";
+import { DEVICE, ONLINE } from "../where";
 import type { Answer, Dataset, Evidence, Provider } from "../types";
 import { Icon, Segmented } from "./ui";
 
@@ -167,12 +167,14 @@ function AnswerCard({ turn, model }: { turn: Turn; model: string | null }) {
             )}
             {notes.length > 0 && <ul className="notes">{notes.map((n, i) => <li key={i}>{readable(n)}</li>)}</ul>}
             {a.model && <p className="faint">The check covers amounts. Read {model ?? "the model"}'s explanations with care.</p>}
-            <details className="work-log">
-              <summary>Technical log</summary>
-              {a.errors.length > 0 && <ul className="notes">{a.errors.map((n, i) => <li key={i}>{n}</li>)}</ul>}
-              <ol>{a.trajectory.map((t, i) => <li key={i}><b>{t.stage}</b> {t.description}</li>)}</ol>
-              <p>{[a.model, a.duration_ms != null && `${(a.duration_ms / 1000).toFixed(2)} s`, `run ${a.execution_id}`].filter(Boolean).join(" · ")}</p>
-            </details>
+            {!ONLINE && ( // only useful to whoever runs the code
+              <details className="work-log">
+                <summary>Technical log</summary>
+                {a.errors.length > 0 && <ul className="notes">{a.errors.map((n, i) => <li key={i}>{n}</li>)}</ul>}
+                <ol>{a.trajectory.map((t, i) => <li key={i}><b>{t.stage}</b> {t.description}</li>)}</ol>
+                <p>{[a.model, a.duration_ms != null && `${(a.duration_ms / 1000).toFixed(2)} s`, `run ${a.execution_id}`].filter(Boolean).join(" · ")}</p>
+              </details>
+            )}
           </div>
         </details>
       )}
@@ -188,7 +190,7 @@ function ModelNotice({ provider, name, onAccept, onCancel }: {
   const accept = useRef<HTMLButtonElement>(null);
   useEffect(() => { accept.current?.focus(); }, []);
   return (
-    <div className="notice-wrap" onKeyDown={(e) => { if (e.key === "Escape") onCancel(); }}>
+    <div className="notice-wrap" onKeyDown={(e) => { if (e.key === "Escape") { e.nativeEvent.stopImmediatePropagation(); onCancel(); } }}>
       <div className="notice" role="dialog" aria-labelledby="notice-title">
         <h3 id="notice-title">{online ? `What ${name} sees` : `${name} runs a model on your own machine`}</h3>
         <p>{name} picks which sums to run and words the answer. The sums themselves are always done here.</p>
@@ -222,7 +224,8 @@ function ModelNotice({ provider, name, onAccept, onCancel }: {
   );
 }
 
-export function AskPanel({ dataset, providers, initialQuestion, mode = "spending", taxReady = false, jurisdiction = null }: {
+export function AskPanel({ onClose, dataset, providers, initialQuestion, mode = "spending", taxReady = false, jurisdiction = null }: {
+  onClose: () => void; // used where the chat opens over the page
   dataset: Dataset | null;
   providers: Provider[];
   initialQuestion?: string | null;
@@ -283,6 +286,7 @@ export function AskPanel({ dataset, providers, initialQuestion, mode = "spending
       <div className="ask-head">
         <h2 className="ask-title">{tax ? "Ask about your taxes" : "Ask about your money"}</h2>
         {turns.length > 0 && <button type="button" className="button button-ghost button-small" onClick={() => setTurns([])}>Start over</button>}
+        <button type="button" className="icon-button ask-close" onClick={onClose} aria-label="Close chat"><Icon.X size={18} /></button>
       </div>
 
       <div className="conversation" ref={scroller} aria-live="polite">
