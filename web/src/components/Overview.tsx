@@ -1,8 +1,8 @@
-import { useState } from "react";
-import { isBankReference, longDate, money, monthLabel, monthName } from "../format";
-import type { Dataset, Overview as OverviewData, Trust } from "../types";
-import { DayBars, HBars, MonthlyColumns } from "./Charts";
-import { Card, Icon, Segmented, TrustChip } from "./ui";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import { dayOfMonth, isBankReference, longDate, money, monthLabel, monthName } from "../format";
+import type { Dataset, Day, Overview as OverviewData, Trust } from "../types";
+import { HBars, MonthCalendar } from "./Charts";
+import { Card, Icon, TrustChip } from "./ui";
 
 function ViewToggle({ table, onChange }: { table: boolean; onChange: (table: boolean) => void }) {
   return (
@@ -30,29 +30,114 @@ function Story({ data }: { data: OverviewData }) {
   );
 }
 
-function Hero({ data, month, loading }: { data: OverviewData | null; month: string; loading: boolean }) {
+/** Every month with what it cost; the line under each is that month against the highest one. */
+function Months({ dataset, month, onMonth }: { dataset: Dataset; month: string; onMonth: (month: string) => void }) {
+  const chosen = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    const button = chosen.current;
+    if (button?.parentElement) button.parentElement.scrollLeft = button.offsetLeft - button.parentElement.clientWidth / 2;
+  }, [month]);
+  const totals = new Map(dataset.monthly_spending.map((m) => [m.month, m]));
+  const most = Math.max(...dataset.monthly_spending.map((m) => Number(m.total)), 1);
+  return (
+    <nav className="months" aria-label="Month">
+      {dataset.months.map((m) => {
+        const spent = totals.get(m);
+        return (
+          <button type="button" key={m} ref={m === month ? chosen : undefined} aria-pressed={m === month} onClick={() => onMonth(m)}>
+            <span>{monthLabel(m)}</span>
+            <b>{spent ? money(spent.total, spent.currency) : "No spending"}</b>
+            <i aria-hidden="true"><i style={{ width: `${(Number(spent?.total ?? 0) / most) * 100}%` }} /></i>
+          </button>
+        );
+      })}
+    </nav>
+  );
+}
+
+/** What was paid on the day chosen in the calendar: a popup that points at its date. */
+function DayPayments({ day, month, currency, onClose }: { day: Day; month: string; currency: string; onClose: () => void }) {
+  const box = useRef<HTMLElement>(null);
+  const [place, setPlace] = useState<{ left: number; top: number; tip: number; below: boolean } | null>(null);
+  useLayoutEffect(() => {
+    const popup = box.current;
+    const calendar = popup?.parentElement;
+    if (!popup || !calendar) return;
+    const put = () => {
+      const date = calendar.querySelector(".day[aria-expanded=true] i")?.getBoundingClientRect();
+      if (!date) return;
+      const around = calendar.getBoundingClientRect();
+      const bar = document.querySelector(".topbar")?.getBoundingClientRect().bottom ?? 0;
+      const below = date.top - popup.offsetHeight - 12 < bar + 6; // no room above the date
+      const middle = date.left + date.width / 2 - around.left;
+      const left = Math.min(Math.max(middle - popup.offsetWidth / 2, -14), around.width - popup.offsetWidth + 14);
+      setPlace({ left, tip: middle - left, below,
+        top: below ? date.bottom - around.top + 12 : date.top - around.top - popup.offsetHeight - 12 });
+    };
+    put();
+    const observer = new ResizeObserver(put);
+    observer.observe(calendar);
+    return () => observer.disconnect();
+  }, [day.day]);
+  useEffect(() => {
+    const press = (e: PointerEvent) => {
+      if (!(e.target as Element).closest(".day-popup, .day")) onClose();
+    };
+    const key = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    document.addEventListener("pointerdown", press);
+    document.addEventListener("keydown", key);
+    return () => { document.removeEventListener("pointerdown", press); document.removeEventListener("keydown", key); };
+  }, [onClose]);
+  const payments = day.payments ?? [];
+  return (
+    <section className={`day-popup${place?.below ? " below" : ""}`} ref={box} key={day.day}
+      style={place ? { left: place.left, top: place.top, "--tip": `${place.tip}px` } as CSSProperties : { visibility: "hidden" }} aria-label={`Payments on ${dayOfMonth(month, day.day)}`} aria-live="polite">
+      <header>
+        <h2>{dayOfMonth(month, day.day)}</h2>
+        <span className="muted">{day.count > 0 ? `${money(day.total, currency)} in ${day.count} payment${day.count === 1 ? "" : "s"}` : "Not counted as spending"}</span>
+        <button type="button" className="day-close" aria-label="Close" onClick={onClose}><Icon.X size={14} /></button>
+      </header>
+      <ul key={day.day}>
+        {payments.map((p) => {
+          const detail = [p.moved ? "To your own account, not counted" : p.category,
+            p.merchant && p.merchant !== p.description && !isBankReference(p.description) ? p.description : null].filter(Boolean).join(" · ");
+          return (
+            <li key={p.id} className={p.moved ? "moved" : undefined}>
+              <span className="desc">{p.merchant ?? p.description}{detail && <span className="sub">{detail}</span>}</span>
+              <b>{money(p.amount, currency)}</b>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
+function Month({ data, month, loading, day, onOpen }: {
+  data: OverviewData | null; month: string; loading: boolean; day: Day | null; onOpen: (day: number | null) => void;
+}) {
+  const close = () => onOpen(null);
   const moved = data?.transfers;
   const biggest = data?.largest.items[0];
   return (
-    <section className="hero kpi-hero" aria-busy={loading}>
-      <div className="hero-top">
-        <div className="hero-words">
-          <div className="hero-label">You spent in {monthName(month)}</div>
-          <div className="kpi-value">{data ? money(data.summary.total, data.currency) : <span className="skeleton hero-skeleton" />}</div>
-          {data && <Story data={data} />}
-        </div>
-        {data?.days && <DayBars key={month} days={data.days} month={month} currency={data.currency} />}
+    <section className="month kpi-hero" aria-busy={loading}>
+      <div className="month-words">
+        <h1 className="month-title">{monthLabel(month, true)}</h1>
+        <div className="kpi-value">{data ? money(data.summary.total, data.currency) : <span className="skeleton month-skeleton" />}</div>
+        {data && <Story data={data} />}
+        {data && (
+          <dl className="month-facts">
+            <div><dt>Money in</dt><dd>{money(data.income, data.currency)}</dd></div>
+            <div><dt>Payments made</dt><dd>{data.summary.count}</dd></div>
+            {biggest && <div><dt>Biggest payment<span>{biggest.merchant ?? biggest.description}</span></dt><dd>{money(biggest.amount, data.currency)}</dd></div>}
+            {moved && moved.count > 0 && (
+              <div><dt>Moved to your own accounts<span>Not counted as spending</span></dt><dd>{money(moved.total, data.currency)}</dd></div>
+            )}
+          </dl>
+        )}
       </div>
-      {data && (
-        <dl className="hero-facts">
-          <div><dt>Money in</dt><dd>{money(data.income, data.currency)}</dd></div>
-          <div><dt>Payments</dt><dd>{data.summary.count}</dd></div>
-          {biggest && <div><dt>Biggest payment</dt><dd>{money(biggest.amount, data.currency)}<span>{biggest.merchant ?? biggest.description}</span></dd></div>}
-          {moved && moved.count > 0 && (
-            <div><dt>Moved to your own accounts</dt><dd>{money(moved.total, data.currency)}<span>not counted as spending</span></dd></div>
-          )}
-        </dl>
-      )}
+      {data?.days && <MonthCalendar key={month} days={data.days} month={month} currency={data.currency} open={day?.day ?? null} onOpen={onOpen}
+        popup={day && <DayPayments day={day} month={month} currency={data.currency} onClose={close} />} />}
     </section>
   );
 }
@@ -76,33 +161,27 @@ export function Overview({ dataset, month, data, loading, onMonth }: {
   loading: boolean;
   onMonth: (month: string) => void;
 }) {
-  const [monthTable, setMonthTable] = useState(false);
   const [categoryTable, setCategoryTable] = useState(false);
   const currency = data?.currency ?? dataset.currency;
+  const [chosen, setChosen] = useState<{ month: string; day: number } | null>(null);
+  const day = chosen?.month === month ? data?.days?.find((d) => d.day === chosen.day) ?? null : null;
+  const paid = new Set(day?.payments?.filter((p) => !p.moved).flatMap((p) => [p.id, p.merchant ?? p.description]));
+  const named = !data || data.categories.items.length > 0;
 
   return (
     <section className="board" aria-label="Overview" aria-busy={loading}>
-      <div className="board-head">
-        <h1 className="board-title">{monthLabel(month, true)}</h1>
-        {dataset.months.length > 1 && <Segmented label="Month" value={month} onChange={onMonth}
-          options={dataset.months.map((m) => ({ value: m, label: monthLabel(m) }))} />}
-      </div>
-
-      <Hero data={data} month={month} loading={loading} />
+      {dataset.months.length > 1 && <Months dataset={dataset} month={month} onMonth={onMonth} />}
+      <div className="sheet">
+      <Month data={data} month={month} loading={loading} day={day}
+        onOpen={(next) => setChosen(next === null ? null : { month, day: next })} />
       {data && data.summary.trust !== "verified" && <TrustChip trust={data.summary.trust} />}
 
-      <div className="grid-2">
-        <Card title="Where it went" subtitle={data ? (data.categories.items.length ? `${data.categories.items.length} categories` : "by category") : " "}
+      <div className={named ? "grid-2" : undefined}>
+        {named && <Card title="Where it went"
           action={<span style={{ display: "flex", gap: 6, alignItems: "center" }}>
             <Doubt trust={data?.categories.trust} /><ViewToggle table={categoryTable} onChange={setCategoryTable} />
           </span>}>
-          {!data ? <div className="skeleton" style={{ height: 180 }} /> : data.categories.items.length === 0 ? (
-            <p className="muted" style={{ margin: 0, fontSize: 13 }}>
-              This data has no categories. {dataset.kind === "statement"
-                ? "Bank statements don't include them; "
-                : ""}a CSV with a <span className="mono">category</span> column fills this in.
-            </p>
-          ) : categoryTable ? (
+          {!data ? <div className="skeleton" style={{ height: 180 }} /> : categoryTable ? (
             <table className="table">
               <thead><tr><th>Category</th><th className="right">Share</th><th className="right">Spent</th></tr></thead>
               <tbody>{data.categories.items.map((c) => (
@@ -116,13 +195,13 @@ export function Overview({ dataset, month, data, loading, onMonth }: {
           {data && data.categories.items.length > 0 && Number(data.categories.uncategorized) > 0 && (
             <p className="card-sub" style={{ marginTop: 10 }}>{money(data.categories.uncategorized, currency)} has no category.</p>
           )}
-        </Card>
+        </Card>}
 
         <Card title="Who you paid" action={<Doubt trust={data?.merchants.trust} />}>
           {!data ? <div className="skeleton" style={{ height: 180 }} /> : (
             <ol className="rank-list">
               {data.merchants.items.map((m, i) => (
-                <li key={m.name}>
+                <li key={m.name} className={paid.has(m.name) ? "lit" : undefined}>
                   <span className="rank">{i + 1}</span>
                   <span className="rank-name" title={m.name}>{m.name}<span className="faint"> · {m.count}</span></span>
                   <span className="num">{money(m.total, currency)}</span>
@@ -133,28 +212,12 @@ export function Overview({ dataset, month, data, loading, onMonth }: {
         </Card>
       </div>
 
-      {dataset.monthly_spending.length > 1 && (
-      <Card title="Spending by month" subtitle="Choose a month to open it"
-        action={<ViewToggle table={monthTable} onChange={setMonthTable} />}>
-        {monthTable ? (
-          <table className="table">
-            <thead><tr><th>Month</th><th className="right">Spent</th></tr></thead>
-            <tbody>{dataset.monthly_spending.map((m) => (
-              <tr key={m.month}><td>{monthLabel(m.month, true)}</td><td className="right">{money(m.total, m.currency)}</td></tr>
-            ))}</tbody>
-          </table>
-        ) : (
-          <MonthlyColumns data={dataset.monthly_spending} currency={currency} selected={month} onSelect={onMonth} />
-        )}
-      </Card>
-      )}
-
       <Card title="Biggest payments" action={<Doubt trust={data?.largest.trust} />}>
         {!data ? <div className="skeleton" style={{ height: 160 }} /> : (
           <table className="table">
             <thead><tr><th>Date</th><th>Paid to</th><th className="right">Amount</th></tr></thead>
             <tbody>{data.largest.items.map((e) => (
-              <tr key={e.id}>
+              <tr key={e.id} className={paid.has(e.id) ? "lit" : undefined}>
                 <td className="muted" style={{ whiteSpace: "nowrap", paddingRight: 12 }}>{longDate(e.date)}</td>
                 <td title={e.description}><span className="desc">{e.merchant ?? e.description}</span><span className="sub">{[e.category, e.merchant && e.merchant !== e.description && !isBankReference(e.description) ? e.description : null].filter(Boolean).join(" · ")}</span></td>
                 <td className="right">{money(e.amount, currency)}</td>
@@ -163,7 +226,9 @@ export function Overview({ dataset, month, data, loading, onMonth }: {
           </table>
         )}
       </Card>
+      </div>
       {data && <Checked data={data} />}
+      {!named && <p className="card-sub">This file has no spending categories. {dataset.kind === "statement" && "Bank statements leave them out. "}A CSV with a category column adds them here.</p>}
       {data?.mixed_currencies && (
         <p className="card-sub">Your data has more than one currency; this view shows {currency} only. Totals are never added across currencies.</p>
       )}

@@ -58,8 +58,8 @@ browser ── React app (static, built by Vite) ──fetch /api/*──▶ htt
   - a drag-and-drop or file-picker upload, with statement options (currency, year, day/month order, account type) and a "stays on this computer" note.
   - A statement that doesn't reconcile is refused with the first failing checks, which name the page and line, and the previous data stays loaded.
 - **The month (centre):**
-  - one panel: what was spent, the change from the previous month, a bar for every day (point at one to read it), money in, the biggest payment, and money moved between the user's own accounts, which is not counted;
-  - categories as bars, the shops and people paid, spending by month (only with two or more months), and the biggest payments;
+  - one card: what was spent, the change from the previous month, a calendar where a deeper shade means more was spent that day, with every day the same size (point at one to read it, choose one to list its payments in a popup on the date and mark them in the lists below; moves to an own account are listed as not counted), money in, the biggest payment, and money moved between the user's own accounts, which is not counted;
+  - categories as bars, the shops and people paid, and the biggest payments. With two or more months, the month buttons above carry each month's total;
   - one line says that every spending total was calculated twice and matched. A block shows a warning chip only if its own check did not pass.
 - **Ask (right):**
   - starter questions built from the months in the data, and two more after each answer;
