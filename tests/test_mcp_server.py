@@ -47,12 +47,12 @@ class MCPTestCase(unittest.TestCase):
             message["params"] = params
         return self.server.handle(message)
 
-    def call(self, name: str, **arguments):
+    def call(self, name: str, /, **arguments):
         response = self.rpc("tools/call", {"name": name, "arguments": arguments})
         self.assertIn("result", response, response)
         return response["result"]
 
-    def ok(self, name: str, **arguments):
+    def ok(self, name: str, /, **arguments):
         result = self.call(name, **arguments)
         self.assertFalse(result["isError"], result["content"][0]["text"])
         return result.get("structuredContent", result["content"][0]["text"])

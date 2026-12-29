@@ -210,6 +210,9 @@ export interface Answer {
   error_categories: string[];
   trajectory: { stage: string; description: string }[];
   evidence: Evidence[];
+  /** What the AI coach looked up, in words, and a goal it offers. */
+  steps?: string[];
+  proposal?: Goal | null;
 }
 
 // ---- tax (src/personal_finance_agent/web/tax_api.py; shapes from tax/report.py) ----

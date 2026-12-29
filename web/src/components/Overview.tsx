@@ -151,39 +151,6 @@ function Month({ data, month, loading, day, onOpen }: {
   );
 }
 
-/** Reads text with a voice that is on the device, so nothing is sent anywhere. Hidden when there is none. */
-function ReadAloud({ text }: { text: string }) {
-  const [voice, setVoice] = useState<SpeechSynthesisVoice | null>(null);
-  const [on, setOn] = useState(false);
-  useEffect(() => {
-    const synth = window.speechSynthesis;
-    if (!synth) return;
-    const pick = () => {
-      const local = synth.getVoices().filter((v) => v.localService && v.lang.toLowerCase().startsWith("en"));
-      setVoice(local.find((v) => v.lang === navigator.language) ?? local.find((v) => v.default) ?? local[0] ?? null);
-    };
-    pick();
-    synth.addEventListener?.("voiceschanged", pick);
-    return () => { synth.removeEventListener?.("voiceschanged", pick); synth.cancel(); };
-  }, []);
-  if (!voice) return null;
-  function toggle() {
-    window.speechSynthesis.cancel();
-    if (on) return setOn(false);
-    const speech = new SpeechSynthesisUtterance(text);
-    speech.voice = voice;
-    speech.lang = voice!.lang;
-    speech.onend = speech.onerror = () => setOn(false);
-    setOn(true);
-    window.speechSynthesis.speak(speech);
-  }
-  return (
-    <button type="button" className="button button-small" onClick={toggle} aria-pressed={on}>
-      {on ? <Icon.Stop size={14} /> : <Icon.Sound size={14} />}{on ? "Stop" : "Listen"}
-    </button>
-  );
-}
-
 /** The latest month told in a few sentences, one thing to do, and what else stands out. */
 function MonthStory({ dataset, goalCount, onAsk, onGoal, onPlan }: { dataset: Dataset; goalCount: number; onPlan: () => void; onAsk: (question: string) => void; onGoal: (goal: Pick<Goal, "kind" | "name">) => void }) {
   const [all, setAll] = useState(false);
@@ -196,8 +163,7 @@ function MonthStory({ dataset, goalCount, onAsk, onGoal, onPlan }: { dataset: Da
   const tracked = story?.todo?.goal?.kind === "all" && goalCount > 0;
   const todo = tracked ? { text: goalCount === 1 ? "See how your goal is going." : `See how your ${goalCount} goals are going.`, goal: null } : story?.todo ?? null;
   return (
-    <Card title={story ? `Your ${monthName(story.month)} in short` : "Worth a look"}
-      action={story && <ReadAloud text={[...lines, ...(todo ? [readable(todo.text)] : [])].join(" ")} />}>
+    <Card title={story ? `Your ${monthName(story.month)} in short` : "Worth a look"}>
       {lines.length > 0 && <p className="month-story">{lines.join(" ")}</p>}
       {todo && (
         <div className="todo">

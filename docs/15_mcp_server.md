@@ -70,11 +70,17 @@ tools = await client.get_tools()   # LangChain tools, usable in any LangGraph ag
 
 | Tool | Does | Notes |
 |---|---|---|
-| `load_data` | Load a CSV, or a PDF/text statement (only if it reconciles), or `sample: spending \| tax_india` | Paths must be inside an allowed folder. A statement that doesn't reconcile is refused with the first failing check |
+| `load_data` | Load one file (`path`) or several together (`paths`): a CSV, or a PDF/text statement (only if it reconciles), or `sample: spending \| tax_india` | Paths must be inside an allowed folder. A statement that doesn't reconcile is refused with the first failing check. With several files, `same_money_questions` lists equal amounts that may be one transfer; the user's answers go back in `same_money` or `separate_money` |
 | `dataset_summary` | Source, counts, date range, months, currency, monthly spending, rejected rows, statement reconciliation, whether tax inputs are loaded | |
 | `money_checkup` | Income, spending and savings rate per month, regular payments, price changes, possible double charges | Whole dataset, main currency; carries `trust` |
 | `month_overview` | Verified month: total with the change from the previous month, categories, merchants, largest expenses, income | Same as the web overview; each block carries its trust |
-| `ask` | The deterministic agent: spending questions, and tax questions once tax inputs exist | Returns status, verification and evidence. Investment, credit and loan advice is declined |
+| `ask` | The deterministic agent: spending questions, and tax questions once tax inputs exist | Returns status, verification and evidence. Takes `previous` for follow-ups; `understood_as` says how an everyday wording was read. Investment, credit and loan advice is declined |
+| `month_story` | The latest month in a few sentences, with one thing to do | |
+| `find_payments` | Payments to one shop, person or group, in all and per month | |
+| `whats_next` | Regular bills and income, what is expected next, month-end estimate | Estimates |
+| `savings_plan`, `what_if` | What it takes to have an amount left over; what spending less would keep | Estimates from recent months |
+| `check_goals` | A month against goals passed in the call | Nothing is saved |
+| `calculate` | One exact sum, so the model does no arithmetic | |
 | `tax_packs` | Rule packs with law, verification date, status and sources | |
 | `tax_starter_profile` | A blank IN, US or UK profile to fill in | |
 | `tax_report` | The full review from `build_tax_report` | `profile` (object) or `profile_path`; `reported_csv` or `reported_path`; `today`; `section` (`summary` by default, `all`, or one of `comparison`, `computation`, `verification`, `bank`, `reported`, `forms`, `advance_tax`, `flags`, `deadlines`, `plan`, `documents`); `format: markdown` for workpaper text. Without a profile the last inputs are reused, and the inputs are kept for `ask` |

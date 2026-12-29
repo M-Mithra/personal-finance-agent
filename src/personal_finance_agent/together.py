@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import datetime as _dt
+import json
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
@@ -19,9 +20,9 @@ from decimal import Decimal
 
 from .cli import DataReport, with_answers
 from .models import Direction, Transaction
-from .own_accounts import payee_name
+from .own_accounts import PayeeFileError, _file, payee_name, write_private
 
-__all__ = ["Combined", "LoadedFile", "Move", "combine"]
+__all__ = ["Combined", "LoadedFile", "Move", "combine", "load_moves", "load_together", "save_move"]
 
 SAME_ACCOUNT = Decimal("0.9")   # share of payments that agree in the days both files cover
 MOVE_DAYS = 3
@@ -52,6 +53,11 @@ class Move:
     @property
     def id(self) -> str:
         return f"{self.out.transaction_id}|{self.into.transaction_id}"
+
+    @property
+    def lasting_id(self) -> str:
+        """The same in any order of files, so an answer can be saved."""
+        return f"{self.out.date}_{self.into.date}_{self.out.currency}_{self.out.amount:.2f}"
 
     def to_dict(self) -> dict[str, object]:
         return {"id": self.id, "amount": f"{self.out.amount:.2f}", "currency": self.out.currency,
@@ -179,3 +185,34 @@ def combine(files: Sequence[LoadedFile], answers: Mapping[str, bool]) -> Combine
         path=files[-1].report.path, is_sample=False, transactions=rows,
         rejected=tuple(r for file in files for r in file.report.rejected), batches=tuple(map(len, parts))))
     return Combined(report, tuple(sorted(moves, key=lambda m: -m.out.amount)), tuple(notes))
+
+
+def load_moves() -> dict[str, bool]:
+    """Saved answers to "is this the same money?", by lasting id (command line only)."""
+    path = _file("moves.json")
+    try:
+        moves = json.loads(path.read_text(encoding="utf-8"))["moves"]
+        if not all(isinstance(v, bool) for v in moves.values()):
+            raise ValueError("unknown entry")
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+        raise PayeeFileError(f"the saved answers in {path} cannot be read; fix or delete that file") from exc
+    return moves
+
+
+def save_move(move: str, same: bool | None) -> None:
+    """Remember an answer; ``None`` deletes it."""
+    moves = {k: v for k, v in load_moves().items() if k != move}
+    if same is not None:
+        moves[move] = same
+    write_private(_file("moves.json"), {"version": 1, "moves": moves})
+
+
+def load_together(reports: Sequence[DataReport], saved: Mapping[str, bool]) -> DataReport:
+    """Several files as one report, with saved answers about moves applied."""
+    files = [LoadedFile(n, report.path.name, report) for n, report in enumerate(reports, 1)]
+    first = combine(files, {})
+    answers = {m.id: saved[m.lasting_id] for m in first.moves if m.lasting_id in saved}
+    result = combine(files, answers) if answers else first
+    return replace(result.report, file_notes=result.notes, moves=tuple({**m.to_dict(), "id": m.lasting_id} for m in result.moves))

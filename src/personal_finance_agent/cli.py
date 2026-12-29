@@ -73,6 +73,8 @@ class DataReport:
     own_transfers: int = 0                 # rows the user's saved answers turned into transfers
     questions: tuple[Question, ...] = ()   # large payments only the user can explain
     batches: tuple[int, ...] = ()          # rows from each file, when several are loaded together
+    file_notes: tuple[str, ...] = ()       # what was done when files were put together
+    moves: tuple[dict[str, object], ...] = ()  # equal amounts in two files: the same money?
     sorts: bool = False                    # the file has no categories, so the tool sorts it
     sorted_by_user: tuple[str, ...] = ()   # payees in this file whose group the user chose
     as_loaded: tuple[Transaction, ...] | None = None  # before saved answers, so one can be undone
@@ -105,6 +107,8 @@ class DataReport:
             "statement_status": self.statement["status"] if self.statement else None,
             "own_transfers": self.own_transfers,
             "questions_for_user": [q.to_dict() for q in self.questions],
+            **({"file_notes": list(self.file_notes), "same_money_questions": [m for m in self.moves if m["same"] is None]}
+               if self.batches else {}),
         }
 
 
@@ -182,13 +186,23 @@ def load_statement(path: Path, options: StatementOptions | None = None) -> DataR
     return report_from_import(path, result)
 
 
-def load_transactions(path: str | Path | None,
+def load_transactions(path: str | Path | Sequence[str | Path] | None,
                       options: StatementOptions | None = None) -> DataReport:
     """Load, validate and normalize a CSV; reject the file only if unusable.
 
     Individual bad rows are skipped and reported rather than failing the whole
     file, so one malformed line in a bank export doesn't block analysis.
+    Several paths are put together as one set (see ``together.py``).
     """
+    if isinstance(path, (list, tuple)):
+        if len(path) == 1:
+            return load_transactions(path[0], options)
+        from .together import load_moves, load_together
+
+        try:
+            return load_together([load_transactions(p, options) for p in path], load_moves())
+        except PayeeFileError as exc:
+            raise CLIError(str(exc)) from exc
     is_sample = path is None
     csv_path = Path(path) if path is not None else SYNTHETIC_CSV_PATH
     if not csv_path.is_file():
@@ -292,6 +306,34 @@ def answer(question: str, transactions: Sequence[Transaction], client=None,
     if note:
         state.response += f"\n\n{note}"
     return state
+
+
+def answer_in_words(question: str, transactions: Sequence[Transaction], previous: str | None = None,
+                    config: AppConfig | None = None, tax=None) -> tuple[AgentState, str | None]:
+    """Answer without a model, reading follow-ups, everyday wordings and small spelling mistakes.
+
+    Also returns the question it was taken as, when that differs, to be shown.
+    """
+    from .follow_up import complete_question
+    from .rephrase import correct_spelling, rephrase
+
+    spelled = correct_spelling(question, transactions)
+    full = complete_question(spelled, previous, transactions) or (spelled if spelled != question else None)
+    why = rephrase(full or question, transactions)
+    if why and why.startswith("Why did"):
+        full = why if why.lower().rstrip("?") != (full or question).lower().rstrip("?") else full
+    state = answer(full or question, transactions, None, config, tax)
+    if state.response_status in {ResponseStatus.UNSUPPORTED, ResponseStatus.AMBIGUOUS}:
+        other = rephrase(full or question, transactions)  # the same question in words the tools know
+        if other and other != full:
+            again = answer(other, transactions, None, config, tax)
+            if again.response_status is ResponseStatus.VERIFIED:
+                full, state = other, again
+    if (previous and full is None and state.response_status is ResponseStatus.UNSUPPORTED
+            and len(question.split()) <= 4):
+        state.response = ("I'm not sure how that follows from your last question. Could you ask it in full? "
+                          "For example: \"How much did I spend in August?\"")
+    return state, full
 
 
 def _spending_answer(question: str, transactions: Sequence[Transaction], client,
@@ -405,6 +447,13 @@ def _notice(report: DataReport, args: argparse.Namespace) -> None:
     if report.own_transfers:
         print(f"note: {report.own_transfers} payment(s) to or from accounts you marked as your own are "
               "not counted as spending or income.", file=sys.stderr)
+    for text in report.file_notes:
+        print(f"note: {text}", file=sys.stderr)
+    for m in report.moves:
+        if m["same"] is None:
+            print(f"question: {m['currency']} {m['amount']} left {m['out_file']} on {m['out_date']} and the same amount reached "
+                  f"{m['in_file']} on {m['in_date']}. Is it the same money? Counted as spending and income until answered with: "
+                  f"moves --same {m['id']} (or --separate {m['id']})", file=sys.stderr)
     for q in report.questions:
         print(f"question: {q.currency} {q.amount:.2f} to {q.payee!r} {_when(q)} is "
               f"{q.to_dict()['percent_of_spending']}% of the spending in this file. Is it real spending, or money "
@@ -438,12 +487,18 @@ def _cmd_ask(args: argparse.Namespace) -> int:
     client = _create_client(args)
     tax = _tax_context(args)
     _notice(report, args)
-    state = answer(args.question, report.transactions, client, args.config, tax)
+    if client is None:
+        state, understood = answer_in_words(args.question, report.transactions, args.previous, args.config, tax)
+    else:
+        state, understood = answer(args.question, report.transactions, client, args.config, tax), None
     if args.json:
         payload = state_to_dict(state, include_trace=args.trace)
+        payload["understood_as"] = understood
         payload["data"] = report.to_dict()
         print(json.dumps(payload, indent=2, default=str))
     else:
+        if understood:
+            print(f"Taken as: {understood}")
         print(format_state(state, show_trace=args.trace))
     return _exit_code(state)
 
@@ -456,6 +511,7 @@ def _cmd_chat(args: argparse.Namespace) -> int:
     first, last = report.date_range or ("?", "?")
     print(f"Loaded {len(report.transactions)} transactions ({first} to {last}). "
           "Ask a question, or type 'quit' to exit.")
+    previous = None
     while True:
         try:
             question = input("\n> ").strip()
@@ -467,7 +523,13 @@ def _cmd_chat(args: argparse.Namespace) -> int:
         if not question:
             continue
         print()
-        state = answer(question, report.transactions, client, args.config, tax)
+        if client is None:
+            state, understood = answer_in_words(question, report.transactions, previous, args.config, tax)
+            if understood:
+                print(f"Taken as: {understood}")
+        else:
+            state = answer(question, report.transactions, client, args.config, tax)
+        previous = state.request
         print(format_state(state, show_trace=args.trace))
 
 
@@ -628,7 +690,7 @@ def _cmd_mcp(args: argparse.Namespace) -> int:
     from .web.tax_api import TaxInputError, read_inputs_files
 
     report = load_transactions(args.csv, StatementOptions.from_args(args))
-    name = "Sample data" if report.is_sample else report.path.name
+    name = "Sample data" if report.is_sample else report.path.name if not isinstance(args.csv, list) else f"{len(args.csv)} files"
     roots = []
     for raw in [".", *(args.root or [])]:
         root = Path(raw).expanduser().resolve()
@@ -650,7 +712,7 @@ def _cmd_serve(args: argparse.Namespace) -> int:
     from .web.server import STATIC_DIR, AppState, create_server
 
     report = load_transactions(args.csv, StatementOptions.from_args(args))
-    name = "Sample data" if report.is_sample else report.path.name
+    name = "Sample data" if report.is_sample else report.path.name if not isinstance(args.csv, list) else f"{len(args.csv)} files"
     if args.host not in {"127.0.0.1", "localhost", "::1"}:
         print(f"Warning: binding to {args.host} exposes your financial data to other machines "
               "on the network. There is no authentication.", file=sys.stderr)
@@ -691,6 +753,14 @@ def _cmd_tax(args: argparse.Namespace) -> int:
         raise CLIError(str(exc)) from exc
 
 
+class _OneOrMore(argparse.Action):
+    """One value stays as it is; a repeated option becomes a list."""
+
+    def __call__(self, parser, namespace, value, option_string=None) -> None:
+        before = getattr(namespace, self.dest)
+        setattr(namespace, self.dest, value if before is None else [*(before if isinstance(before, list) else [before]), value])
+
+
 def _build_parser() -> argparse.ArgumentParser:
     from .llm.factory import DEFAULT_MODELS, PROVIDERS
     from .tax.cli import add_tax_context_args, register as register_tax
@@ -711,10 +781,10 @@ def _build_parser() -> argparse.ArgumentParser:
                            help="override detection (card: charges raise the balance owed)")
 
     def add_data_args(p: argparse.ArgumentParser) -> None:
-        p.add_argument("--csv", default=None,
+        p.add_argument("--csv", default=None, action=_OneOrMore,
                        help=f"transaction CSV with columns: {', '.join(REQUIRED_COLUMNS)}, "
                             "or a PDF/text bank statement (used only if it reconciles) "
-                            "(default: bundled sample data)")
+                            "(default: bundled sample data). Repeat it to use several months or accounts together")
         p.add_argument("--json", action="store_true", help="print machine-readable JSON")
         add_statement_args(p)
         p.add_argument("-v", "--verbose", action="store_true",
@@ -734,6 +804,7 @@ def _build_parser() -> argparse.ArgumentParser:
 
     ask = sub.add_parser("ask", help="answer one question")
     ask.add_argument("question")
+    ask.add_argument("--previous", default=None, metavar="QUESTION", help="the question before it, for a follow-up such as \"and October?\"")
     add_data_args(ask)
     add_agent_args(ask)
     add_tax_context_args(ask)
@@ -791,6 +862,9 @@ def _build_parser() -> argparse.ArgumentParser:
     add_tax_context_args(mcp)
     mcp.set_defaults(handler=_cmd_mcp)
 
+    from .coach_cli import register as register_coach
+
+    register_coach(sub, add_data_args)
     register_tax(sub, add_statement_args, _cmd_tax)
     return parser
 
@@ -799,7 +873,7 @@ def _apply_config(args: argparse.Namespace) -> None:
     """Merge flags over PFA_* environment settings and set up logging."""
     try:
         config = load_config(
-            csv_path=args.csv,
+            csv_path=None if isinstance(args.csv, list) else args.csv,
             provider=getattr(args, "provider", None),
             model=getattr(args, "model", None),
             ollama_base_url=getattr(args, "base_url", None),
@@ -813,7 +887,8 @@ def _apply_config(args: argparse.Namespace) -> None:
     except (ConfigError, OSError) as exc:
         raise CLIError(f"configuration: {exc}") from exc
     args.config = config
-    args.csv = config.csv_path
+    if not isinstance(args.csv, list):
+        args.csv = config.csv_path
     if hasattr(args, "provider"):
         args.provider, args.model = config.provider, config.model
         args.base_url, args.timeout = config.ollama_base_url, config.timeout

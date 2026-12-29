@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import calendar
 import datetime as _dt
+import json
 from collections import defaultdict
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -17,9 +18,9 @@ from decimal import Decimal, InvalidOperation
 from .checkup import Checkup, build_checkup, verify_checkup
 from .models import Direction, Transaction
 from .outlook import build_outlook
-from .own_accounts import payee_key, payee_name
+from .own_accounts import PayeeFileError, _file, payee_key, payee_name, write_private
 
-__all__ = ["Goal", "GoalError", "build_plan", "build_story", "parse_goals"]
+__all__ = ["Goal", "GoalError", "build_plan", "build_story", "load_goals", "parse_goals", "save_goals"]
 
 _ZERO = Decimal("0")
 _CENT = Decimal("0.01")
@@ -65,6 +66,24 @@ def parse_goals(raw: object) -> list[Goal]:
             raise GoalError("a goal's amount must be more than zero")
         goals.append(Goal(item["kind"], name.strip(), amount.quantize(_CENT), currency.upper()))
     return goals
+
+
+def load_goals() -> list[Goal]:
+    """Goals saved by the command line on this computer (the page keeps its own, in the browser)."""
+    path = _file("goals.json")
+    try:
+        return parse_goals(json.loads(path.read_text(encoding="utf-8"))["goals"])
+    except FileNotFoundError:
+        return []
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        raise PayeeFileError(f"the saved goals in {path} cannot be read; fix or delete that file") from exc
+
+
+def save_goals(goals: Sequence[Goal]) -> None:
+    if len(goals) > MAX_GOALS:
+        raise GoalError(f"{MAX_GOALS} goals at most; remove one first")
+    write_private(_file("goals.json"), {"version": 1, "goals": [
+        {"kind": g.kind, "name": g.name, "amount": str(g.amount), "currency": g.currency} for g in goals]})
 
 
 def _month(day: _dt.date) -> str:
