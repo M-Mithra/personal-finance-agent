@@ -684,3 +684,15 @@ details.work[open] > summary .work-chevron { transform: rotate(90deg); }
 .rank-name .group-pick { display: flex; align-items: flex-start; margin-top: 3px; }
 .rank-name .group-pick select { border-color: transparent; background-color: transparent; background-position: right 2px center; padding: 1px 18px 1px 0; color: var(--ink-3); field-sizing: content; }
 @media (pointer: coarse) { .group-pick select { font-size: 16px; padding: 8px 30px 8px 12px; max-width: 190px; } .rank-name .group-pick select { padding: 4px 20px 4px 0; } }
+
+/* what to expect next */
+.estimate { margin: 0 0 16px; color: var(--ink-2); line-height: 1.55; }
+.estimate b { color: var(--ink); font-weight: 650; }
+.expected-title { margin: 0 0 2px; font-size: 13px; font-weight: 500; color: var(--ink-3); }
+.expected { list-style: none; margin: 0; padding: 0; }
+.expected li { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; padding: 9px 0; }
+.expected li + li { border-top: 1px solid var(--border); }
+.expected li > span:first-child { min-width: 0; overflow-wrap: anywhere; }
+.expected b { font-weight: 600; }
+.expected .sub { display: block; font-size: 12.5px; color: var(--ink-3); }
+.expected-amount { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }

@@ -68,6 +68,7 @@ export interface Dataset {
   own_payees: string[];
   questions_for_user: PayeeQuestion[];
   notices?: Notice[];
+  outlook?: Outlook | null;
   /** Groups to choose from when the tool sorts this file; empty when it has its own categories. */
   groups?: string[];
   sorted_by_user?: string[];
@@ -97,6 +98,18 @@ export interface Move {
   out_file: string;
   in_file: string;
   same: boolean | null;
+}
+
+export interface Expected { payee: string; amount: string; date: string; confirmed: boolean; late: boolean }
+
+/** What to expect after the data ends. The month-end total is an estimate. */
+export interface Outlook {
+  currency: string;
+  data_end: string;
+  bills: Expected[];
+  bills_total: string;
+  income: Expected[];
+  estimate: { month: string; total: string; spent: string; regular: string; everyday: string; days_left: number } | null;
 }
 
 export interface Notice { kind: string; title: string; detail: string; question: string | null }

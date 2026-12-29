@@ -135,6 +135,7 @@ function evidenceLabel(e: Evidence): string {
 
 function checkLabel(a: Answer, model: string | null): { text: string; tone: "good" | "warn" } | null {
   if (a.response_status === "verified") {
+    if (a.termination_reason === "outlook") return { text: "Expected from your past payments, not certain", tone: "good" };
     if (a.termination_reason === "model_fallback") return { text: `Worked out and checked on this ${DEVICE}`, tone: "good" };
     return { text: a.model && model ? `Amounts checked · worded by ${model}` : "Amounts checked", tone: "good" };
   }
