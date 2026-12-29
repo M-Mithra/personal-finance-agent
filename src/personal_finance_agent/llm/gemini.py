@@ -35,7 +35,7 @@ from .types import ConversationTurn, LLMRequest, ModelMetadata, ModelResponse
 
 __all__ = ["GeminiLLMClient"]
 
-_DEFAULT_MODEL = "gemini-3.7-flash"
+_DEFAULT_MODEL = "gemini-3.5-flash-lite"
 _DEFAULT_TIMEOUT = 120.0
 _ENV_API_KEY = "GEMINI_API_KEY"
 
@@ -65,7 +65,7 @@ class GeminiLLMClient(LLMClient):
     Parameters
     ----------
     model:
-        Gemini model name, e.g. ``"gemini-3.7-flash"``.
+        Gemini model name, e.g. ``"gemini-3.5-flash-lite"``.
     api_key:
         Gemini API key. When ``None``, read from the ``GEMINI_API_KEY``
         environment variable. Never hardcoded and never written to disk.
@@ -115,7 +115,7 @@ class GeminiLLMClient(LLMClient):
 
     @property
     def model_identifier(self) -> str:
-        """Stable identifier for observability, e.g. ``"gemini:gemini-3.7-flash"``."""
+        """Stable identifier for observability, e.g. ``"gemini:gemini-3.5-flash-lite"``."""
         return f"gemini:{self._model}"
 
     def _ensure_client(self) -> Any:

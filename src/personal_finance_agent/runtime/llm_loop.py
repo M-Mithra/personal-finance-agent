@@ -48,10 +48,16 @@ from ..llm import (
 from ..llm.errors import InvalidModelResponseError, MalformedModelResponseError
 from ..llm.tool_definitions import DEFAULT_TOOL_DEFINITIONS
 from ..llm.types import RESPONSE_TYPE_FINAL, RESPONSE_TYPE_TOOL_CALL
-from ..models import Period, Transaction
+from ..models import Period, PeriodComparison, ResultStatus, Transaction
 from . import checks, response as response_module
 from .checks import verify_for
-from .evidence import derived_figures, matching_merchants, unmatched_names, verified_results
+from .evidence import (
+    derived_figures,
+    matching_merchants,
+    results_by_period,
+    unmatched_names,
+    verified_results,
+)
 from .planning import plan_for
 from .state import (
     AgentState,
@@ -94,7 +100,10 @@ _SYSTEM_INSTRUCTION = (
     "produce all numbers. Use only returned evidence in your final answer "
     "and mark interpretations as interpretations. Write the final answer as "
     "plain sentences for the user, never as JSON or a code block. When the "
-    "user asks which categories they spent on, name every one in the evidence."
+    "user asks which categories they spent on, name every one in the evidence. "
+    "When the user asks why, say which categories or shops the amount came from, "
+    "calling a tool for them if you have not; if the evidence cannot show the "
+    "reason, say so."
 )
 
 # Categories shown to the model; more than this is unusual, and the rest are counted.
@@ -143,6 +152,7 @@ class LLMTerminationReason(str, Enum):
     MAX_RETRIES_INVALID = "max_retries_invalid"
     GROUNDING_FALLBACK = "grounding_fallback"
     RESPONSE_COMPLETE = "response_complete"
+    MISSING_DATA = "missing_data"
     UNSUPPORTED = "unsupported"
     AMBIGUOUS = "ambiguous"
 
@@ -763,6 +773,25 @@ def _repeat_key(arguments: dict[str, object]) -> str:
         else:
             parts.append(f"{key}={value!r}")
     return "|".join(parts)
+
+
+def _asks_about_missing_data(state: AgentState) -> bool:
+    """Whether a period the user asked about has no recorded spending.
+
+    Such a month is usually one the data does not cover. The model tends to
+    report it as zero spending, so the runtime words these answers itself.
+    """
+    for name in dict.fromkeys(action.name for action in state.plan):
+        if name == "period_comparison":
+            results = verified_results(state, name)[-1:]
+        else:
+            results = results_by_period(state, name)
+        for result in results:
+            if result.status is ResultStatus.EMPTY:
+                return True
+            if isinstance(result, PeriodComparison) and not (result.count_a and result.count_b):
+                return True
+    return False
 
 
 def _plain_answer(content: str) -> str:
@@ -1592,6 +1621,16 @@ def _run_llm_lifecycle(
                     return state
                 request_obj = _with_retry_instruction(request_obj)
                 continue
+
+            if _asks_about_missing_data(state):
+                state.response = _deterministic_response_from_state(state)
+                state.response_status = ResponseStatus.VERIFIED
+                state.termination_reason = LLMTerminationReason.MISSING_DATA.value
+                state.record(
+                    TrajectoryStage.RESPOND,
+                    "respond: a period has no data, so the runtime worded the answer",
+                )
+                return state
 
             # Grounding gate.
             gate_result = grounding_gate(draft, state)

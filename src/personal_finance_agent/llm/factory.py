@@ -13,7 +13,7 @@ __all__ = ["DEFAULT_MODELS", "PROVIDERS", "create_llm_client"]
 
 DEFAULT_MODELS: dict[str, str] = {
     "ollama": "qwen3:1.7b",
-    "gemini": "gemini-3.7-flash",
+    "gemini": "gemini-3.5-flash-lite",
 }
 PROVIDERS: tuple[str, ...] = tuple(DEFAULT_MODELS)
 

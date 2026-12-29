@@ -186,6 +186,48 @@ class TestAskWithProvider(CLITestCase):
         self.assertIn("3459.67", payload["response"])
 
 
+class TestModelFailure(unittest.TestCase):
+    """When the model fails, the local calculator answers and says so."""
+
+    def test_local_answer_replaces_a_model_error(self) -> None:
+        from personal_finance_agent.cli import answer, state_to_dict
+        from personal_finance_agent.llm import FakeLLMClient, ModelResponse, ModelTimeoutError, ModelUnavailableError
+        from tests.support import standard_transactions
+
+        question = "How much did I spend in August?"
+        rows = standard_transactions()
+        local = answer(question, rows).response
+        tool = ModelResponse.tool_call_request(name="spending_summary", arguments={"period": "2025-08"})
+        bad = ModelResponse.tool_call_request(name="no_such_tool", arguments={})
+        scripts = {
+            "overloaded": [ModelUnavailableError("503 high demand")],
+            "timeout after one step": [tool, ModelTimeoutError("timed out")],
+            "invalid twice": [bad, bad],
+        }
+        for label, script in scripts.items():
+            with self.subTest(label):
+                state = answer(question, rows, FakeLLMClient(script))
+                payload = state_to_dict(state)
+                self.assertTrue(state.response.startswith(local))
+                self.assertIn("without it", state.response)
+                self.assertNotIn("503", state.response)
+                self.assertEqual(payload["response_status"], "verified")
+                self.assertEqual(payload["termination_reason"], "model_fallback")
+                self.assertTrue(payload["errors"])  # the cause stays in the details
+
+    def test_working_model_is_not_replaced(self) -> None:
+        from personal_finance_agent.cli import answer
+        from personal_finance_agent.llm import FakeLLMClient, ModelResponse
+        from tests.support import standard_transactions
+
+        fake = FakeLLMClient([
+            ModelResponse.tool_call_request(name="spending_summary", arguments={"period": "2025-08"}),
+            ModelResponse.final_response(content="You spent USD 400.00."),
+        ])
+        state = answer("How much did I spend in August?", standard_transactions(), fake)
+        self.assertEqual(state.response, "You spent USD 400.00.")
+
+
 class TestObservabilityFlags(CLITestCase):
     def test_verbose_logs_events_to_stderr_only(self) -> None:
         code, out, err = _run(["ask", "How much did I spend in August?", "-v"])

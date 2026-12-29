@@ -262,7 +262,32 @@ def answer(question: str, transactions: Sequence[Transaction], client=None,
     from .runtime.llm_loop import run_llm_loop
 
     loop_config = (config or AppConfig()).llm_loop_config()
-    return run_llm_loop(question, transactions, client, loop_config)
+    state = run_llm_loop(question, transactions, client, loop_config)
+    if state.termination_reason in ("model_error", "max_retries_invalid"):
+        return _answer_without_model(state, transactions)
+    return state
+
+
+def _answer_without_model(failed: AgentState, transactions) -> AgentState:
+    """Answer with the local calculator after the model failed, and say so.
+
+    Done here and not in the loop, so evaluations never credit a model with an
+    answer it did not give.
+    """
+    from .runtime.agent import run
+
+    provider = (failed.model_identifier or "").partition(":")[0]
+    name = provider.capitalize() if provider else "The model"
+    state = run(failed.request, transactions)
+    if state.response_status is not ResponseStatus.VERIFIED:
+        return failed
+    state.response += (f"\n\n{name} couldn't answer just now, so this was worked out on your "
+                       "computer without it.")
+    state.model_identifier = failed.model_identifier
+    state.termination_reason = "model_fallback"
+    for record in failed.error_records:
+        state.add_error(record.category, record.message)
+    return state
 
 
 def _period_label(period: object) -> str:
