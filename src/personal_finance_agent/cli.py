@@ -257,6 +257,11 @@ def answer(question: str, transactions: Sequence[Transaction], client=None,
         return answer_tax(question, transactions,
                           profile=getattr(tax, "profile", None), reported=getattr(tax, "reported", None),
                           today=getattr(tax, "today", None))
+    from .outlook import answer_outlook
+
+    ahead = answer_outlook(question, transactions)
+    if ahead is not None:
+        return ahead
     from .checkup import answer_checkup, checkup_topic
 
     topic = checkup_topic(question)

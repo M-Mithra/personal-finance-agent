@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { dayOfMonth, isBankReference, longDate, money, monthLabel, monthName, readable } from "../format";
-import type { Dataset, Day, Overview as OverviewData, Trust } from "../types";
+import type { Dataset, Day, Expected, Outlook, Overview as OverviewData, Trust } from "../types";
 import { HBars, MonthCalendar } from "./Charts";
 import { Card, Icon, TrustChip } from "./ui";
 
@@ -172,6 +172,41 @@ function Notices({ dataset, onAsk }: { dataset: Dataset; onAsk: (question: strin
   );
 }
 
+function ExpectedRows({ items, currency }: { items: Expected[]; currency: string }) {
+  return (
+    <ul className="expected">
+      {items.map((e) => (
+        <li key={`${e.payee}|${e.date}|${e.amount}`}>
+          <span><b>{e.payee}</b><span className="sub">
+            {e.late ? `Expected around ${longDate(e.date)}, not in your file` : `Around ${longDate(e.date)}`}{!e.confirmed && ", seen only twice so far"}
+          </span></span>
+          <span className="expected-amount">{money(e.amount, currency)}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** What has repeated monthly and should come again, and an estimate for a month under way. */
+function Ahead({ outlook }: { outlook: Outlook }) {
+  const { currency, estimate } = outlook;
+  return (
+    <Card title="What to expect next" subtitle={`Your file ends on ${longDate(outlook.data_end)}. This goes by what repeated so far.`}>
+      {estimate && (
+        <p className="estimate">
+          About <b>{money(estimate.total, currency)}</b> spent by the end of {monthLabel(estimate.month, true)}. This is an estimate:
+          {" "}{money(estimate.spent, currency)} spent so far, {money(estimate.regular, currency)} in regular payments still expected and
+          {" "}{money(estimate.everyday, currency)} for everyday spending in the {estimate.days_left} days left.
+        </p>
+      )}
+      <div className={outlook.bills.length > 0 && outlook.income.length > 0 ? "grid-2" : undefined}>
+        {outlook.bills.length > 0 && <div><h3 className="expected-title">Going out</h3><ExpectedRows items={outlook.bills} currency={currency} /></div>}
+        {outlook.income.length > 0 && <div><h3 className="expected-title">Coming in</h3><ExpectedRows items={outlook.income} currency={currency} /></div>}
+      </div>
+    </Card>
+  );
+}
+
 /** A month with money coming in and nothing spent, common for a savings account. */
 function isOnlyIn(data: OverviewData): boolean {
   return data.summary.count === 0 && (data.received?.count ?? 0) > 0;
@@ -298,6 +333,8 @@ export function Overview({ dataset, month, data, loading, onMonth, onAsk, onGrou
       <Month data={data} month={month} loading={loading} day={day}
         onOpen={(next) => setChosen(next === null ? null : { month, day: next })} />
       {data && data.summary.trust !== "verified" && <TrustChip trust={data.summary.trust} />}
+
+      {dataset.outlook && month === dataset.months[dataset.months.length - 1] && <Ahead outlook={dataset.outlook} />}
 
       {spent && <><div className={named ? "grid-2" : undefined}>
         {named && <Card title="Where it went"

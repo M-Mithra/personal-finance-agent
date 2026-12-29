@@ -13,6 +13,7 @@ from decimal import Decimal
 from ..models import Direction, Period, Transaction
 from ..money_in import payers
 from ..notices import find_notices
+from ..outlook import build_outlook, outlook_to_dict
 from ..own_accounts import payee_key, payee_name
 from ..sorting import GROUPS
 from ..runtime.checks import verify_for
@@ -69,6 +70,7 @@ def dataset_summary(report, source_name: str) -> dict[str, object]:
         "questions_for_user": [q.to_dict() for q in report.questions],
         "own_payees": _own_payees(report),
         "notices": find_notices(transactions),
+        "outlook": outlook_to_dict(build_outlook(transactions)),
         "sorted_by_user": list(report.sorted_by_user),
         "groups": list(GROUPS) if report.sorts else [],  # to choose from; empty when the file has its own
     }
