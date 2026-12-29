@@ -127,7 +127,7 @@ class ParsedStatement:
 _MONEY_TOKEN = re.compile(
     r"(?P<lead>[-(])?(?P<sym>[$€£₹])?(?P<lead2>-)?"
     r"(?P<num>\d{1,3}(?:,\d{3})+\.\d{2}|\d{1,2}(?:,\d{2})+,\d{3}\.\d{2}|\d+\.\d{2})"
-    r"(?P<trail>-|\)|CR|DR)?",
+    r"(?P<trail>-|\)|(?:CR|DR)\.?)?",
     re.IGNORECASE,
 )
 _CRDR = {"cr", "dr"}
@@ -138,7 +138,7 @@ def _money_from_token(text: str, start: int, end: int) -> Money | None:
     if not match:
         return None
     lead = match.group("lead") or match.group("lead2")
-    trail = (match.group("trail") or "").lower()
+    trail = (match.group("trail") or "").lower().rstrip(".")  # some banks print "CR."
     if lead == "(" and trail != ")" or trail == ")" and lead != "(":
         return None  # unbalanced parenthesis: not an amount
     marker = None
@@ -163,8 +163,9 @@ def trailing_amounts(text: str, *, zero_cells: bool = False) -> tuple[list[Money
     index = len(tokens) - 1
     while index >= 0:
         token, start, end = tokens[index]
-        if token.lower() in _CRDR and pending_marker is None:
-            pending_marker = (token.lower(), end)
+        word = token.lower().removesuffix(".")
+        if word in _CRDR and pending_marker is None:
+            pending_marker = (word, end)
             index -= 1
             continue
         money = _money_from_token(token, start, end)
@@ -256,6 +257,8 @@ _BALANCE_ON = re.compile(r"\b(opening|closing)\s+balance\s+(as\s+)?on\b", re.IGN
 _PAGE_FOOTER = re.compile(r"^\s*(page\s+\d+(\s+of\s+\d+)?|(statement|account)\s+summary\W*"
                           r"|\d{4}[x*]{4,}\d{4})\s*$", re.IGNORECASE)  # the last one heads a card's rows
 _YEAR = re.compile(r"\b(19|20)\d{2}\b")
+# Only Indian banks have an IFSC. "Rs" alone is no proof: several countries use it.
+_IFSC = re.compile(r"\bIFSC\b[^A-Z0-9]*(code\W*)?[A-Z]{4}0[A-Z0-9]{6}\b", re.IGNORECASE)
 _SYMBOL_CURRENCY = {"€": "EUR", "£": "GBP", "₹": "INR"}
 
 
@@ -337,7 +340,7 @@ def parse_lines(lines: list[Line]) -> ParsedStatement:
     last_row: RawRow | None = None
     last_row_position: tuple[int, int] | None = None
     seen_opening = False
-    has_value_date = has_points = False
+    has_value_date = has_points = has_ifsc = False
     currency_cells: set[str] = set()  # codes printed on their own, e.g. in an account table
     pending_description = ""    # first narration line printed above its row
     skip: int | None = None     # index of a summary value line already read
@@ -366,6 +369,7 @@ def parse_lines(lines: list[Line]) -> ParsedStatement:
         if currency and statement.currency is None:
             statement.currency = currency.group("code").upper()
         currency_cells.update(_CURRENCY_CELL.findall(text))
+        has_ifsc = has_ifsc or (not statement.rows and bool(_IFSC.search(text)))  # the account's own, not a payee's
 
         summary = _stacked_summary(text, following.text) if following else []
         if len(summary) == 1 and statement.rows:
@@ -470,6 +474,8 @@ def parse_lines(lines: list[Line]) -> ParsedStatement:
 
     if statement.currency is None and len(currency_cells) == 1:
         statement.currency = currency_cells.pop()
+    if statement.currency is None and not currency_cells and has_ifsc:
+        statement.currency = "INR"
     _place_summary_balances(statement)
     _split_balance_column(statement)
     return statement

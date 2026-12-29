@@ -6,6 +6,7 @@ import contextlib
 import datetime as dt
 import io
 import json
+import re
 import tempfile
 import unittest
 from decimal import Decimal
@@ -479,6 +480,33 @@ class TestBankStyleLayouts(unittest.TestCase):
                 rows = [(dt.date(2026, 11, 2), text, Decimal("73.15"), "out")]
                 result = import_lines(lines_of(statement_pages(rows=rows)))
                 self.assertEqual(result.rows[0]["direction"], "transfer" if moved else "expense")
+
+    CR_DOT = [
+        "IFSC : ABCD0123456        MICR : 000000000",
+        "Date         Particulars                    Cheque No.  Withdrawal     Deposit       Balance",
+        "             Opening Balance                                                       512.40CR.",
+        "04-Nov-2026  UPI/CR/000000000001/EXAMPLE/                           265.10         777.50CR.",
+        "09-Nov-2026  UPI/DR/000000000002/CORNER SHOP/              900.00                  122.50DR.",
+        "15-Nov-2026  NEFT/EXAMPLE LABS                                     4310.25        4187.75CR.",
+        "                                                  Closing Balance                 4187.75CR.",
+        "             (Amount in Rs.)",
+    ]
+
+    def test_balances_marked_cr_with_a_full_stop(self) -> None:
+        for page in (self.CR_DOT, [re.sub(r"(CR|DR)\.$", r" \1.", line) for line in self.CR_DOT]):
+            result = import_lines(lines_of([page]))
+            self.assertEqual(result.reconciliation.status, ReconciliationStatus.RECONCILED, failures(result))
+            self.assertEqual(result.currency, "INR")
+            self.assertEqual([r["direction"] for r in result.rows], ["income", "expense", "income"])
+        for index in (3, 4, 5):
+            with self.subTest(missing=index):
+                page = self.CR_DOT[:index] + self.CR_DOT[index + 1:]
+                self.assertFalse(import_lines(lines_of([page])).reconciliation.ok)
+
+    def test_only_the_accounts_own_ifsc_means_rupees(self) -> None:
+        for page in (self.CR_DOT[1:], self.CR_DOT[1:] + self.CR_DOT[:1], ["Accounts held in  USD  INR"] + self.CR_DOT):
+            with self.assertRaisesRegex(StatementError, "currency"):
+                import_lines(lines_of([page]))
 
     def test_two_currencies_are_not_guessed(self) -> None:
         page = [line.replace("SAVINGS ACCOUNT        INR", "SAVINGS  USD   INR") for line in self.SAVINGS]
