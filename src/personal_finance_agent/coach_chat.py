@@ -52,6 +52,7 @@ How to work:
 - Look things up with the tools before you answer. Use several tools when the question needs it. The context lists what the data covers.
 - Never add, subtract, average, project or convert amounts yourself. Use a tool, or calculate for simple sums.
 - Every amount and percentage you write must come from a tool result or from the person's own words. Write amounts as the currency code and two decimals, for example INR 1234.50.
+- When you explain why spending changed or compare two months, give both sides: the largest rise and the largest fall, from groups_up and groups_down. Say when one cancels out much of the other.
 - If the question could mean different things and it matters, ask one short question.
 - If the tools can't answer it, say so and offer what you can look up.
 
@@ -72,7 +73,7 @@ def _arg(name: str, description: str, required: bool = True, kind: str = "string
 
 _MONTH = "a month in the data, as YYYY-MM"
 COACH_TOOLS: tuple[ToolDefinition, ...] = (
-    ToolDefinition("month_overview", "One month: spent, money in, left over, change from the month before, groups, top payees, biggest payments.",
+    ToolDefinition("month_overview", "One month: spent, money in, left over, groups, top payees, biggest payments, and the change from the month before with the groups that went up and down.",
                    (_arg("month", _MONTH),)),
     ToolDefinition("find_payments", "Payments to one shop, person or group: total, number, total per month and the latest ones.",
                    (_arg("name", "part of the payee's name, or a group such as Dining"), _arg("month", _MONTH + "; leave out for all months", False))),
@@ -254,12 +255,35 @@ class _Desk:
             "refunds": f"{flow.refunds:.2f}", "left_over": f"{flow.net:.2f}" if flow.income else None,
             "compared_with_month_before": change and {
                 "month": change["previous_month"], "spent": change["previous_total"], "difference": change["absolute_difference"],
-                "percent": change["percentage_difference"], "direction": change["direction"]},
+                "percent": change["percentage_difference"], "direction": change["direction"],
+                **self._group_changes(full, month_overview(mine, change["previous_month"]), Decimal(change["absolute_difference"]))},
             "groups": [{"name": c["name"], "total": c["total"], "payments": c["count"], "percent": c["share"]} for c in full["categories"]["items"]],
             "without_a_group": full["categories"]["uncategorized"],
             "top_payees": [{"name": m["name"], "total": m["total"], "payments": m["count"]} for m in full["merchants"]["items"]],
             "biggest_payments": [{"payee": p["merchant"], "amount": p["amount"], "date": p["date"]} for p in full["largest"]["items"]],
         }
+
+    @staticmethod
+    def _group_changes(now: Mapping, before: Mapping, difference: Decimal) -> dict[str, object]:
+        """Which groups rose and fell; together they must make up the whole difference."""
+        def totals(overview: Mapping) -> dict[str, Decimal]:
+            block = overview["categories"]
+            if block["trust"] != TRUST_VERIFIED:
+                raise ToolProblem("the month before could not be confirmed")
+            return {**{c["name"]: Decimal(c["total"]) for c in block["items"]}, "without a group": Decimal(block["uncategorized"] or 0)}
+
+        new, old = totals(now), totals(before)
+        moved = sorted(((n, old.get(n, _ZERO), new.get(n, _ZERO)) for n in new.keys() | old.keys()), key=lambda m: (-abs(m[2] - m[1]), m[0]))
+        if sum((b - a for _, a, b in moved), _ZERO) != difference:
+            raise ToolProblem("the change from the month before could not be confirmed")
+
+        def side(sign: int) -> tuple[list[dict[str, str]], str]:
+            rows = [(n, a, b) for n, a, b in moved if (b - a) * sign > 0]
+            return ([{"name": n, "before": f"{a:.2f}", "now": f"{b:.2f}", "by": f"{abs(b - a):.2f}"} for n, a, b in rows],
+                    f"{sum((abs(b - a) for _, a, b in rows), _ZERO):.2f}")
+
+        (up, up_total), (down, down_total) = side(1), side(-1)
+        return {"groups_up": up, "groups_up_total": up_total, "groups_down": down, "groups_down_total": down_total}
 
     def find_payments(self, name: object, month: object = None) -> dict[str, object]:
         wanted = str(name).strip().casefold()

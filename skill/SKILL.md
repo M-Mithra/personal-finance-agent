@@ -84,6 +84,7 @@ For open questions ("how am I doing?", "I want to save more", "where does it all
 | `coach calculate --operation add --a X --b Y` | One sum (`add`, `subtract`, `multiply`, `divide`, `percent`). Use it instead of doing arithmetic yourself |
 
 - Add `--csv FILE` to each. The output is JSON; a `problem` says what to change.
+- When you explain why spending changed, give both sides from `coach month_overview`: the largest rise (`groups_up`) and the largest fall (`groups_down`), and say when one cancels out much of the other.
 - Call anything about the future, a savings plan or a what-if an **estimate**.
 - **Goals are the user's decision.** Suggest one if it helps, and run `goals --csv FILE --set` only after they agree: `--set all=30000`, `--set save=5000`, `--set "group:Dining=2000"` or `--set "payee:NAME=500"`, a month. `--remove` takes the same without the amount. They are saved on their computer in `~/.personal-finance-agent/goals.json`; goals set on the web page are separate, in the browser.
 
