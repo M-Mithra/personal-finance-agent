@@ -71,6 +71,7 @@ from ..follow_up import complete_question
 from ..models import Direction
 from ..own_accounts import OWN, SPENDING, PayeeFileError, forget, payee_key, payee_name, remember
 from ..runtime.state import ResponseStatus
+from ..rephrase import correct_spelling, rephrase
 from ..sorting import GROUPS, save_group
 from ..together import Combined, LoadedFile, combine
 from ..runtime.llm_loop import summarise_observation_for_llm
@@ -471,8 +472,18 @@ class _Handler(BaseHTTPRequestHandler):
         with self.app.lock:
             transactions = self.app.report.transactions
             tax = self.app.tax
-        full = complete_question(question, previous, transactions)
+        spelled = correct_spelling(question, transactions)
+        full = complete_question(spelled, previous, transactions) or (spelled if spelled != question else None)
+        why = rephrase(full or question, transactions)
+        if why and why.startswith("Why did"):
+            full = why if why.lower().rstrip("?") != (full or question).lower().rstrip("?") else full
         state = answer(full or question, transactions, client, self.app.config, tax)
+        if state.response_status in {ResponseStatus.UNSUPPORTED, ResponseStatus.AMBIGUOUS}:
+            other = rephrase(full or question, transactions)  # the same question in words the tools know
+            if other and other != full:
+                again = answer(other, transactions, None, self.app.config, tax)
+                if again.response_status is ResponseStatus.VERIFIED:
+                    full, state = other, again
         if (previous and full is None and state.response_status is ResponseStatus.UNSUPPORTED
                 and len(question.split()) <= 4):
             state.response = ("I'm not sure how that follows from your last question. Could you ask it in full? "
