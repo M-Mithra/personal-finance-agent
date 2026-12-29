@@ -3,7 +3,7 @@
 import { loadPyodide } from "./pyodide/pyodide.mjs";
 
 const ready = (async () => {
-  const archive = fetch(new URL("./app.zip?v=e79cf2586854", import.meta.url)).then((r) => {
+  const archive = fetch(new URL("./app.zip?v=dbc6d378a64c", import.meta.url)).then((r) => {
     if (!r.ok) throw new Error(`app.zip: ${r.status}`);
     return r.arrayBuffer();
   });
