@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { DEVICE } from "../where";
 import type { Dataset, TaxInputs as Inputs, TaxPack, TaxProfile } from "../types";
 import { Card, Icon, Segmented } from "./ui";
 
@@ -242,7 +243,7 @@ export function TaxInputsPanel({ packs, dataset, inputs, busy, error, onChange, 
           {busy ? <span className="pulse" aria-hidden="true" /> : <Icon.Shield size={15} />}
           {busy ? "Computing…" : "Compute and verify"}
         </button>
-        <p className="privacy-line"><Icon.Lock size={12} />Computed on this computer. Nothing is filed or sent.</p>
+        <p className="privacy-line"><Icon.Lock size={12} />Computed on this {DEVICE}. Nothing is filed or sent.</p>
       </Card>
     </aside>
   );

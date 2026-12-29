@@ -168,14 +168,12 @@ button { cursor: pointer; }
 .ask-column { position: sticky; top: 76px; height: calc(100vh - 96px); min-height: 520px; }
 @media (max-width: 1280px) {
   .layout { grid-template-columns: 290px minmax(0, 1fr); }
-  .ask-column { grid-column: 1 / -1; position: relative; top: 0; height: 640px; resize: vertical; overflow: hidden; }
   .ask-resizer { display: none; }
 }
 @media (max-width: 860px) {
   .layout { grid-template-columns: minmax(0, 1fr); padding: 16px; gap: 16px; }
   .topbar { padding: 10px 16px; }
   .brand-tag { display: none; }
-  .ask-column { height: 600px; }
 }
 
 /* ---- cards ------------------------------------------------------------- */
@@ -495,7 +493,7 @@ details.work[open] > summary .work-chevron { transform: rotate(90deg); }
 .work-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 5px; }
 .work-log summary { cursor: pointer; font-size: 12px; color: var(--ink-3); }
 .work-log ol, .work-log p { font: 11px/1.5 var(--mono); color: var(--ink-3); overflow-wrap: anywhere; }
-.work-log ol { margin: 8px 0; padding-left: 20px; max-height: 220px; overflow-y: auto; }
+.work-log ol { margin: 8px 0; padding-left: 3.6ch; max-height: 220px; overflow-y: auto; }
 
 .follow-ups { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 2px; }
 .suggestion { border: 1px solid var(--border-strong); background: none; color: var(--ink-2); border-radius: 999px; padding: 6px 12px; font-size: 12.5px; text-align: left; }
@@ -619,3 +617,35 @@ details.work[open] > summary .work-chevron { transform: rotate(90deg); }
 .payee-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 .payee-own { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 13px; }
 .payee-own span { min-width: 0; overflow-wrap: anywhere; }
+
+/* Online version: shown while the app itself loads */
+.starting { margin: 0; color: var(--ink-2, inherit); font-size: 15px; }
+
+/* Narrow screens: a bar that is always in view opens the chat over the page */
+.ask-bar, .ask-close { display: none; }
+@media (max-width: 1280px) {
+  .ask-resizer { display: none; }
+  .layout { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
+  .ask-bar {
+    position: fixed; z-index: 9; left: 50%; transform: translateX(-50%);
+    bottom: calc(14px + env(safe-area-inset-bottom)); width: min(560px, calc(100vw - 32px));
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    padding: 7px 7px 7px 20px; border: 1px solid var(--border-strong); border-radius: 999px;
+    background: var(--surface); color: var(--ink); font: 600 16px/1.3 var(--sans); text-align: left; cursor: pointer;
+    box-shadow: 0 8px 28px rgba(16, 24, 40, 0.18);
+  }
+  .ask-bar-go { flex: none; width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; background: var(--accent); color: #fff; }
+  .ask-shade { position: fixed; inset: 0; z-index: 19; background: rgba(16, 24, 40, 0.42); }
+  .ask-column { display: none; }
+  .ask-column.ask-open {
+    display: block; position: fixed; z-index: 20; top: auto; left: 0; right: 0; bottom: var(--keyboard, 0px);
+    width: min(640px, 100%); margin: 0 auto; min-height: 0; height: min(760px, calc(var(--visible, 100dvh) - 24px));
+    animation: rise 0.24s ease-out both;
+  }
+  .ask-open .ask { border-radius: 22px 22px 0 0; border-bottom: 0; }
+  .ask-open .ask-title { margin-right: auto; }
+  .ask-open .composer { padding-bottom: calc(14px + env(safe-area-inset-bottom)); }
+  .ask-open .composer textarea { font-size: 16px; } /* smaller text makes iPhones zoom in */
+  .ask-close { display: grid; place-items: center; width: 40px; height: 40px; }
+}
+@media (prefers-reduced-motion: reduce) { .ask-column.ask-open { animation: none; } }

@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { ApiError, api } from "../api";
 import { ITEM, answerLines, money, monthLabel, monthName, readable, splitFigures, type Row } from "../format";
+import { DEVICE, ONLINE } from "../where";
 import type { Answer, Dataset, Evidence, Provider } from "../types";
 import { Icon, Segmented } from "./ui";
 
 interface Turn { id: number; question: string; answer?: Answer; error?: string; provider: string | null }
 
-const LOCAL = "On this computer";
+const LOCAL = `On this ${DEVICE}`;
 
 function providerName(providers: Provider[], id: string | null): string {
   return id === null ? LOCAL : (providers.find((p) => p.id === id)?.label ?? id).split(" · ")[0];
@@ -130,7 +131,7 @@ function evidenceLabel(e: Evidence): string {
 
 function checkLabel(a: Answer, model: string | null): { text: string; tone: "good" | "warn" } | null {
   if (a.response_status === "verified") {
-    if (a.termination_reason === "model_fallback") return { text: "Worked out and checked on this computer", tone: "good" };
+    if (a.termination_reason === "model_fallback") return { text: `Worked out and checked on this ${DEVICE}`, tone: "good" };
     return { text: a.model && model ? `Amounts checked · worded by ${model}` : "Amounts checked", tone: "good" };
   }
   if (a.response_status === "ambiguous" || a.response_status === "unsupported") return null; // the reply says it all
@@ -166,12 +167,14 @@ function AnswerCard({ turn, model }: { turn: Turn; model: string | null }) {
             )}
             {notes.length > 0 && <ul className="notes">{notes.map((n, i) => <li key={i}>{readable(n)}</li>)}</ul>}
             {a.model && <p className="faint">The check covers amounts. Read {model ?? "the model"}'s explanations with care.</p>}
-            <details className="work-log">
-              <summary>Technical log</summary>
-              {a.errors.length > 0 && <ul className="notes">{a.errors.map((n, i) => <li key={i}>{n}</li>)}</ul>}
-              <ol>{a.trajectory.map((t, i) => <li key={i}><b>{t.stage}</b> {t.description}</li>)}</ol>
-              <p>{[a.model, a.duration_ms != null && `${(a.duration_ms / 1000).toFixed(2)} s`, `run ${a.execution_id}`].filter(Boolean).join(" · ")}</p>
-            </details>
+            {!ONLINE && ( // only useful to whoever runs the code
+              <details className="work-log">
+                <summary>Technical log</summary>
+                {a.errors.length > 0 && <ul className="notes">{a.errors.map((n, i) => <li key={i}>{n}</li>)}</ul>}
+                <ol>{a.trajectory.map((t, i) => <li key={i}><b>{t.stage}</b> {t.description}</li>)}</ol>
+                <p>{[a.model, a.duration_ms != null && `${(a.duration_ms / 1000).toFixed(2)} s`, `run ${a.execution_id}`].filter(Boolean).join(" · ")}</p>
+              </details>
+            )}
           </div>
         </details>
       )}
@@ -187,7 +190,7 @@ function ModelNotice({ provider, name, onAccept, onCancel }: {
   const accept = useRef<HTMLButtonElement>(null);
   useEffect(() => { accept.current?.focus(); }, []);
   return (
-    <div className="notice-wrap" onKeyDown={(e) => { if (e.key === "Escape") onCancel(); }}>
+    <div className="notice-wrap" onKeyDown={(e) => { if (e.key === "Escape") { e.nativeEvent.stopImmediatePropagation(); onCancel(); } }}>
       <div className="notice" role="dialog" aria-labelledby="notice-title">
         <h3 id="notice-title">{online ? `What ${name} sees` : `${name} runs a model on your own machine`}</h3>
         <p>{name} picks which sums to run and words the answer. The sums themselves are always done here.</p>
@@ -221,7 +224,8 @@ function ModelNotice({ provider, name, onAccept, onCancel }: {
   );
 }
 
-export function AskPanel({ dataset, providers, initialQuestion, mode = "spending", taxReady = false, jurisdiction = null }: {
+export function AskPanel({ onClose, dataset, providers, initialQuestion, mode = "spending", taxReady = false, jurisdiction = null }: {
+  onClose: () => void; // used where the chat opens over the page
   dataset: Dataset | null;
   providers: Provider[];
   initialQuestion?: string | null;
@@ -282,6 +286,7 @@ export function AskPanel({ dataset, providers, initialQuestion, mode = "spending
       <div className="ask-head">
         <h2 className="ask-title">{tax ? "Ask about your taxes" : "Ask about your money"}</h2>
         {turns.length > 0 && <button type="button" className="button button-ghost button-small" onClick={() => setTurns([])}>Start over</button>}
+        <button type="button" className="icon-button ask-close" onClick={onClose} aria-label="Close chat"><Icon.X size={18} /></button>
       </div>
 
       <div className="conversation" ref={scroller} aria-live="polite">
@@ -327,7 +332,7 @@ export function AskPanel({ dataset, providers, initialQuestion, mode = "spending
           <span>{provider === "gemini"
             ? <>Google gets totals and shop names, not your statement. <button type="button" className="link-button" onClick={() => setPending("gemini")}>See what is sent</button></>
             : tax ? "Private. Estimates to review with a CA or CPA; nothing is filed or paid."
-              : "Private. Nothing leaves this computer."}</span>
+              : `Private. Nothing leaves this ${DEVICE}.`}</span>
         </p>
       </form>
       {pending && !tax && (

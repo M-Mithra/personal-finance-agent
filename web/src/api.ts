@@ -1,3 +1,4 @@
+import { ONLINE } from "./where";
 import type { Answer, Dataset, Health, Overview, StatementReport, TaxInputs, TaxPack, TaxProfile, TaxResult } from "./types";
 
 export class ApiError extends Error {
@@ -13,9 +14,12 @@ export class ApiError extends Error {
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   let response: Response;
   try {
-    response = await fetch(path, init);
+    // Online there is no server: the app itself runs in a worker inside the page.
+    response = ONLINE ? await (await import("./online")).send(path, init) : await fetch(path, init);
   } catch {
-    throw new ApiError("Can't reach the local server. Is `personal-finance-agent serve` running?", 0);
+    throw new ApiError(ONLINE
+      ? "The app could not start in this browser. Check your connection and reload, or try an up-to-date Chrome, Safari or Firefox."
+      : "Can't reach the local server. Is `personal-finance-agent serve` running?", 0);
   }
   const text = await response.text();
   let data: unknown = null;
