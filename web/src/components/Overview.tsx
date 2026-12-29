@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
-import { dayOfMonth, isBankReference, longDate, money, monthLabel, monthName } from "../format";
+import { dayOfMonth, isBankReference, longDate, money, monthLabel, monthName, readable } from "../format";
 import type { Dataset, Day, Overview as OverviewData, Trust } from "../types";
 import { HBars, MonthCalendar } from "./Charts";
 import { Card, Icon, TrustChip } from "./ui";
@@ -151,6 +151,27 @@ function Month({ data, month, loading, day, onOpen }: {
   );
 }
 
+/** What the app points out without being asked. */
+function Notices({ dataset, onAsk }: { dataset: Dataset; onAsk: (question: string) => void }) {
+  const [all, setAll] = useState(false);
+  const notices = dataset.notices ?? [];
+  if (!notices.length) return null;
+  const more = notices.length - 3;
+  return (
+    <Card title="Worth a look">
+      <ul className="notices">
+        {(all ? notices : notices.slice(0, 3)).map((n, i) => {
+          const words = <span><b>{readable(n.title)}</b><span>{readable(n.detail)}</span></span>;
+          return <li key={i}>{n.question
+            ? <button type="button" onClick={() => onAsk(n.question!)} title={`Ask: ${n.question}`}>{words}<Icon.Send size={14} /></button>
+            : <div>{words}</div>}</li>;
+        })}
+      </ul>
+      {more > 0 && !all && <button type="button" className="link-button notices-more" onClick={() => setAll(true)}>Show {more} more</button>}
+    </Card>
+  );
+}
+
 /** A month with money coming in and nothing spent, common for a savings account. */
 function isOnlyIn(data: OverviewData): boolean {
   return data.summary.count === 0 && (data.received?.count ?? 0) > 0;
@@ -197,12 +218,13 @@ function Doubt({ trust }: { trust?: Trust }) {
   return trust && trust !== "verified" ? <TrustChip trust={trust} /> : null;
 }
 
-export function Overview({ dataset, month, data, loading, onMonth }: {
+export function Overview({ dataset, month, data, loading, onMonth, onAsk }: {
   dataset: Dataset;
   month: string;
   data: OverviewData | null;
   loading: boolean;
   onMonth: (month: string) => void;
+  onAsk: (question: string) => void;
 }) {
   const [categoryTable, setCategoryTable] = useState(false);
   const currency = data?.currency ?? dataset.currency;
@@ -217,6 +239,7 @@ export function Overview({ dataset, month, data, loading, onMonth }: {
     <section className="board" aria-label="Overview" aria-busy={loading}>
       {dataset.months.length > 1 && <Months dataset={dataset} month={month} onMonth={onMonth} />}
       <div className="sheet">
+      <Notices key={`${dataset.source}|${dataset.transactions}`} dataset={dataset} onAsk={onAsk} />
       <Month data={data} month={month} loading={loading} day={day}
         onOpen={(next) => setChosen(next === null ? null : { month, day: next })} />
       {data && data.summary.trust !== "verified" && <TrustChip trust={data.summary.trust} />}
@@ -261,6 +284,7 @@ export function Overview({ dataset, month, data, loading, onMonth }: {
       {!spent && payerList.length === 0 && <p className="card-sub">Nothing was spent or received this month.</p>}
       </div>
       {data && <Checked data={data} />}
+      {dataset.notices?.length === 0 && <p className="card-sub">I also looked for double charges, price rises and unusual payments. Nothing stood out.</p>}
       {!named && spent && <p className="card-sub">This file has no spending categories. {dataset.kind === "statement" && "Bank statements leave them out. "}A CSV with a category column adds them here.</p>}
       {data?.mixed_currencies && (
         <p className="card-sub">Your data has more than one currency; this view shows {currency} only. Totals are never added across currencies.</p>

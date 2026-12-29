@@ -18,7 +18,8 @@ API (JSON):
     POST /api/dataset/upload         body = file bytes; X-Filename header;
                                      optional ?currency=&date_order=&year=&account_type=
     GET  /api/overview?month=YYYY-MM verified month overview
-    POST /api/ask                    {"question": "...", "provider": null|"ollama"|"gemini"}
+    POST /api/ask                    {"question": "...", "provider": null|"ollama"|"gemini",
+                                      "previous": the question before it, for follow-ups}
                                      (tax questions use the last tax inputs)
 
 Tax (see ``tax_api.py``):
@@ -62,7 +63,9 @@ from ..cli import (
     with_answers,
 )
 from ..config import AppConfig
+from ..follow_up import complete_question
 from ..own_accounts import OWN, SPENDING, forget, payee_key, payee_name, remember
+from ..runtime.state import ResponseStatus
 from ..runtime.llm_loop import summarise_observation_for_llm
 from .overview import dataset_summary, month_overview
 from .tax_api import (
@@ -347,6 +350,9 @@ class _Handler(BaseHTTPRequestHandler):
             return self._error(HTTPStatus.BAD_REQUEST, "question is required")
         if len(question) > 500:
             return self._error(HTTPStatus.BAD_REQUEST, "question is too long (500 characters max)")
+        previous = data.get("previous")
+        if previous is not None and (not isinstance(previous, str) or len(previous) > 500):
+            return self._error(HTTPStatus.BAD_REQUEST, "previous must be a question (500 characters max)")
         if provider not in ({None, "ollama", "gemini"} if self.app.models else {None}):
             return self._error(HTTPStatus.BAD_REQUEST, "unknown provider")
         try:
@@ -356,8 +362,13 @@ class _Handler(BaseHTTPRequestHandler):
         with self.app.lock:
             transactions = self.app.report.transactions
             tax = self.app.tax
-        state = answer(question, transactions, client, self.app.config, tax)
-        return self._send_json(HTTPStatus.OK, _ask_payload(state, question))
+        full = complete_question(question, previous, transactions)
+        state = answer(full or question, transactions, client, self.app.config, tax)
+        if (previous and full is None and state.response_status is ResponseStatus.UNSUPPORTED
+                and len(question.split()) <= 4):
+            state.response = ("I'm not sure how that follows from your last question. Could you ask it in full? "
+                              "For example: \"How much did I spend in August?\"")
+        return self._send_json(HTTPStatus.OK, {**_ask_payload(state, question), "understood_as": full})
 
     def _tax_sample(self) -> None:
         try:

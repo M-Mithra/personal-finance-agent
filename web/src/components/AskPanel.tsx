@@ -5,7 +5,7 @@ import { DEVICE, ONLINE } from "../where";
 import type { Answer, Dataset, Evidence, Provider } from "../types";
 import { Icon, Segmented } from "./ui";
 
-interface Turn { id: number; question: string; answer?: Answer; error?: string; provider: string | null }
+interface Turn { id: number; file: string; question: string; answer?: Answer; error?: string; provider: string | null }
 
 const LOCAL = `On this ${DEVICE}`;
 
@@ -228,11 +228,22 @@ function ModelNotice({ provider, name, onAccept, onCancel }: {
   );
 }
 
-export function AskPanel({ onClose, dataset, providers, initialQuestion, mode = "spending", taxReady = false, jurisdiction = null }: {
+/** Short questions that carry on from the last answer. */
+function followUps(turn: Turn, months: string[]): string[] {
+  const a = turn.answer;
+  if (!a || a.response_status !== "verified" || a.periods.length !== 1) return [];
+  const before = months[months.indexOf(a.periods[0]) - 1];
+  if (!before) return [];
+  const total = a.intent === "spending_summary" && !a.termination_reason;
+  return [...(total ? ["Why?"] : []), `And ${monthName(before)}?`];
+}
+
+export function AskPanel({ onClose, dataset, providers, initialQuestion, request = null, mode = "spending", taxReady = false, jurisdiction = null }: {
   onClose: () => void; // used where the chat opens over the page
   dataset: Dataset | null;
   providers: Provider[];
   initialQuestion?: string | null;
+  request?: { id: number; question: string } | null; // asked from elsewhere on the page
   mode?: "spending" | "tax";
   taxReady?: boolean;
   jurisdiction?: string | null;
@@ -245,6 +256,8 @@ export function AskPanel({ onClose, dataset, providers, initialQuestion, mode = 
   const [accepted, setAccepted] = useState<string[]>([]); // asked again after a reload
   const scroller = useRef<HTMLDivElement>(null);
   const asked = useRef(false);
+  const answered = useRef(0);
+  const file = dataset ? `${dataset.source}|${dataset.transactions}` : "";
   const nextId = useRef(1);
   const tax = mode === "tax";
   const provider = tax ? null : choice; // tax questions never leave this computer
@@ -260,11 +273,13 @@ export function AskPanel({ onClose, dataset, providers, initialQuestion, mode = 
     const text = question.trim();
     if (!text || busy) return;
     const id = nextId.current++;
-    setTurns((t) => [...t, { id, question: text, provider }]);
+    const last = turns[turns.length - 1];
+    const previous = !tax && last?.file === file && !last.answer?.intent.startsWith("tax") ? last.answer?.request ?? null : null;
+    setTurns((t) => [...t, { id, file, question: text, provider }]);
     setDraft("");
     setBusy(true);
     try {
-      const answer = await api.ask(text, provider);
+      const answer = await api.ask(text, provider, previous);
       setTurns((t) => t.map((turn) => turn.id === id ? { ...turn, answer } : turn));
     } catch (error) {
       setTurns((t) => t.map((turn) => turn.id === id ? { ...turn, error: (error as ApiError).message } : turn));
@@ -281,9 +296,27 @@ export function AskPanel({ onClose, dataset, providers, initialQuestion, mode = 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialQuestion, dataset]);
 
+  const shownFile = useRef("");
+  useEffect(() => {
+    // Answers about the last file must not be read as being about the new one.
+    if (shownFile.current && file && shownFile.current !== file) setTurns([]);
+    if (file) shownFile.current = file;
+  }, [file]);
+
+  useEffect(() => {
+    if (request && request.id !== answered.current) {
+      answered.current = request.id;
+      void ask(request.question);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [request]);
+
   const usable = providers.filter((p) => p.available);
   const suggestions = tax ? (taxReady ? taxSuggestions(jurisdiction) : []) : suggestionsFor(dataset);
-  const next = suggestions.filter((q) => !turns.some((t) => t.question === q)).slice(0, 2);
+  const latest = turns[turns.length - 1];
+  const carryOn = !tax && latest?.file === file ? followUps(latest, dataset?.months ?? []) : [];
+  const next = [...carryOn, ...suggestions.filter((q) => !turns.some((t) => t.question === q || t.answer?.request === q))]
+    .slice(0, carryOn.length ? 3 : 2);
 
   return (
     <section className="card ask" aria-label="Ask">
@@ -306,6 +339,7 @@ export function AskPanel({ onClose, dataset, providers, initialQuestion, mode = 
         ) : turns.map((turn, i) => (
           <div key={turn.id} className="turn">
             <div className="question">{turn.question}</div>
+            {turn.answer?.understood_as && <p className="taken-as">Taken as: {readable(turn.answer.understood_as)}</p>}
             <AnswerCard turn={turn} model={turn.provider === null ? null : providerName(providers, turn.provider)} />
             {i === turns.length - 1 && turn.answer && next.length > 0 && (
               <div className="follow-ups">
@@ -319,7 +353,7 @@ export function AskPanel({ onClose, dataset, providers, initialQuestion, mode = 
       <form className="composer" onSubmit={(e) => { e.preventDefault(); void ask(draft); }}>
         <div className="composer-box">
           <label htmlFor="question" className="sr-only">Your question</label>
-          <textarea id="question" rows={1} value={draft} maxLength={500} placeholder={tax ? "Ask a tax question" : suggestions[0] ?? "Ask a question"}
+          <textarea id="question" rows={1} value={draft} maxLength={500} placeholder={tax ? "Ask a tax question" : "Ask a question"}
             onChange={(e) => setDraft(e.target.value)}
             onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void ask(draft); } }} />
           <button type="submit" className="button button-primary send" disabled={busy || !draft.trim()} aria-label="Ask">
