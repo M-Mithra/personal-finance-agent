@@ -69,6 +69,7 @@ export interface Dataset {
   questions_for_user: PayeeQuestion[];
   notices?: Notice[];
   outlook?: Outlook | null;
+  story?: Story | null;
   /** Groups to choose from when the tool sorts this file; empty when it has its own categories. */
   groups?: string[];
   sorted_by_user?: string[];
@@ -111,6 +112,32 @@ export interface Outlook {
   income: Expected[];
   estimate: { month: string; total: string; spent: string; regular: string; everyday: string; days_left: number } | null;
 }
+
+/** A monthly limit ("all", "group", "payee"), or money to have left over ("save"). */
+export interface Goal { kind: "all" | "group" | "payee" | "save"; name: string; amount: string; currency: string }
+export interface GoalProgress extends Goal {
+  status: "met" | "missed" | "over" | "close" | "running" | "no_income" | "other_currency";
+  so_far: string | null;
+  left: string | null;
+  daily: string | null;
+  percent: number;
+}
+export interface Lever { kind: "group" | "payee"; name: string; monthly: string }
+export interface Plan {
+  month: string;
+  currency: string;
+  partial: boolean;
+  days_left: number;
+  goals: GoalProgress[];
+  levers: Lever[];
+  basis: string;
+  groups: string[];
+  spent: string;
+  left_over: string | null;
+}
+
+/** The latest month in a few sentences, with one thing worth doing. */
+export interface Story { month: string; lines: string[]; todo: { text: string; goal: Pick<Goal, "kind" | "name"> | null } | null }
 
 export interface Notice { kind: string; title: string; detail: string; question: string | null }
 

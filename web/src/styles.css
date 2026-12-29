@@ -696,3 +696,54 @@ details.work[open] > summary .work-chevron { transform: rotate(90deg); }
 .expected b { font-weight: 600; }
 .expected .sub { display: block; font-size: 12.5px; color: var(--ink-3); }
 .expected-amount { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* the month in short, and one thing to do */
+.month-story { margin: 0 0 14px; font-size: 16px; line-height: 1.55; color: var(--ink); max-width: 62ch; }
+.todo { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 14px; margin-bottom: 6px; border-radius: 12px; background: var(--accent-soft); }
+.todo > div { min-width: 0; }
+.todo div > span { display: block; font-size: 12.5px; color: var(--ink-2); }
+.todo p { margin: 2px 0 0; line-height: 1.45; font-weight: 560; overflow-wrap: anywhere; }
+.todo .button { flex: none; }
+
+/* goals and what-if */
+.goals { list-style: none; margin: 0 0 18px; padding: 0; display: grid; gap: 18px; font-size: 13px; }
+.goal-head { display: flex; align-items: center; gap: 12px; font-size: 14px; }
+.goal-head b { flex: 1; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
+.goal-amount { font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; }
+.goal-amount span { font-weight: 400; color: var(--ink-3); }
+.goal-head .icon-button { width: 28px; height: 28px; flex: none; }
+.goal-bar { height: 8px; margin: 8px 0 6px; border-radius: 4px; background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--border); overflow: hidden; }
+.goal-bar span { display: block; height: 100%; border-radius: 4px; background: var(--series); }
+.goal-bar.past span { background: var(--series-muted); }
+.goal-bar.warn span { background: var(--warn); }
+.goal-bar.bad span { background: var(--bad); }
+.tone-warn { color: var(--warn-ink); }
+.goal-form { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 10px; align-items: end; }
+.goal-form .input, .goal-form .select { width: 100%; min-width: 0; height: 38px; }
+.goal-form .button { height: 38px; }
+.goal-note { margin-top: 12px; }
+.whatif-total { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 20px; }
+.whatif-total div { min-width: 0; }
+.whatif-total span { display: block; font-size: 12.5px; color: var(--ink-3); }
+.whatif-total b { display: block; margin: 2px 0; font: 680 clamp(21px, 5cqi, 30px)/1.15 var(--sans); letter-spacing: -0.025em; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.levers { list-style: none; margin: 0; padding: 0; display: grid; gap: 16px; }
+.lever-head { display: flex; justify-content: space-between; align-items: baseline; gap: 14px; }
+.lever-head b { font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
+.lever-head span { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.lever-head s { margin-left: 6px; font-weight: 400; color: var(--ink-3); }
+.lever-row { display: grid; grid-template-columns: minmax(0, 1fr) 68px; align-items: center; gap: 14px; }
+.lever-row > span { font-size: 12.5px; color: var(--ink-2); text-align: right; }
+.levers input[type="range"] { appearance: none; -webkit-appearance: none; width: 100%; height: 28px; margin: 0; background: none; cursor: pointer; }
+.levers input[type="range"]::-webkit-slider-runnable-track { height: 6px; border-radius: 3px; background: linear-gradient(to right, var(--series) var(--cut), var(--grid) var(--cut)); }
+.levers input[type="range"]::-moz-range-track { height: 6px; border-radius: 3px; background: linear-gradient(to right, var(--series) var(--cut), var(--grid) var(--cut)); }
+.levers input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; width: 20px; height: 20px; margin-top: -7px; border-radius: 50%; background: var(--surface); border: 2px solid var(--series); box-shadow: var(--shadow); }
+.levers input[type="range"]::-moz-range-thumb { width: 16px; height: 16px; border-radius: 50%; background: var(--surface); border: 2px solid var(--series); }
+.levers input[type="range"]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
+.whatif-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; }
+@media (max-width: 560px) {
+  .goal-form { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .goal-form .button { grid-column: 1 / -1; }
+  .todo { flex-direction: column; align-items: flex-start; gap: 10px; }
+  .topbar .segmented button { padding: 0 9px; }
+}
+@media (max-width: 860px) { .layout-plan .rail { order: 2; } }

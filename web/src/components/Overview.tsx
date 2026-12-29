@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { dayOfMonth, isBankReference, longDate, money, monthLabel, monthName, readable } from "../format";
-import type { Dataset, Day, Expected, Outlook, Overview as OverviewData, Trust } from "../types";
+import type { Dataset, Day, Expected, Goal, Outlook, Overview as OverviewData, Trust } from "../types";
 import { HBars, MonthCalendar } from "./Charts";
 import { Card, Icon, TrustChip } from "./ui";
 
@@ -31,7 +31,7 @@ function Story({ data }: { data: OverviewData }) {
 }
 
 /** Every month with what it cost; the line under each is that month against the highest one. */
-function Months({ dataset, month, onMonth }: { dataset: Dataset; month: string; onMonth: (month: string) => void }) {
+export function Months({ dataset, month, onMonth }: { dataset: Dataset; month: string; onMonth: (month: string) => void }) {
   const chosen = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     const button = chosen.current;
@@ -151,22 +151,69 @@ function Month({ data, month, loading, day, onOpen }: {
   );
 }
 
-/** What the app points out without being asked. */
-function Notices({ dataset, onAsk }: { dataset: Dataset; onAsk: (question: string) => void }) {
-  const [all, setAll] = useState(false);
-  const notices = dataset.notices ?? [];
-  if (!notices.length) return null;
-  const more = notices.length - 3;
+/** Reads text with a voice that is on the device, so nothing is sent anywhere. Hidden when there is none. */
+function ReadAloud({ text }: { text: string }) {
+  const [voice, setVoice] = useState<SpeechSynthesisVoice | null>(null);
+  const [on, setOn] = useState(false);
+  useEffect(() => {
+    const synth = window.speechSynthesis;
+    if (!synth) return;
+    const pick = () => {
+      const local = synth.getVoices().filter((v) => v.localService && v.lang.toLowerCase().startsWith("en"));
+      setVoice(local.find((v) => v.lang === navigator.language) ?? local.find((v) => v.default) ?? local[0] ?? null);
+    };
+    pick();
+    synth.addEventListener?.("voiceschanged", pick);
+    return () => { synth.removeEventListener?.("voiceschanged", pick); synth.cancel(); };
+  }, []);
+  if (!voice) return null;
+  function toggle() {
+    window.speechSynthesis.cancel();
+    if (on) return setOn(false);
+    const speech = new SpeechSynthesisUtterance(text);
+    speech.voice = voice;
+    speech.lang = voice!.lang;
+    speech.onend = speech.onerror = () => setOn(false);
+    setOn(true);
+    window.speechSynthesis.speak(speech);
+  }
   return (
-    <Card title="Worth a look">
-      <ul className="notices">
-        {(all ? notices : notices.slice(0, 3)).map((n, i) => {
+    <button type="button" className="button button-small" onClick={toggle} aria-pressed={on}>
+      {on ? <Icon.Stop size={14} /> : <Icon.Sound size={14} />}{on ? "Stop" : "Listen"}
+    </button>
+  );
+}
+
+/** The latest month told in a few sentences, one thing to do, and what else stands out. */
+function MonthStory({ dataset, goalCount, onAsk, onGoal, onPlan }: { dataset: Dataset; goalCount: number; onPlan: () => void; onAsk: (question: string) => void; onGoal: (goal: Pick<Goal, "kind" | "name">) => void }) {
+  const [all, setAll] = useState(false);
+  const story = dataset.story ?? null;
+  const notices = (dataset.notices ?? []).filter((n) => !story || n.kind !== "change");
+  if (!story && !notices.length) return null;
+  const more = notices.length - 2;
+  const lines = story?.lines.map(readable) ?? [];
+  // With goals already set, being told to set one is stale advice.
+  const tracked = story?.todo?.goal?.kind === "all" && goalCount > 0;
+  const todo = tracked ? { text: goalCount === 1 ? "See how your goal is going." : `See how your ${goalCount} goals are going.`, goal: null } : story?.todo ?? null;
+  return (
+    <Card title={story ? `Your ${monthName(story.month)} in short` : "Worth a look"}
+      action={story && <ReadAloud text={[...lines, ...(todo ? [readable(todo.text)] : [])].join(" ")} />}>
+      {lines.length > 0 && <p className="month-story">{lines.join(" ")}</p>}
+      {todo && (
+        <div className="todo">
+          <div><span>One thing to do</span><p>{readable(todo.text)}</p></div>
+          {todo.goal && <button type="button" className="button" onClick={() => onGoal(todo.goal!)}>Set a goal</button>}
+          {tracked && <button type="button" className="button" onClick={onPlan}>Open plan</button>}
+        </div>
+      )}
+      {notices.length > 0 && <ul className="notices">
+        {(all ? notices : notices.slice(0, 2)).map((n, i) => {
           const words = <span><b>{readable(n.title)}</b><span>{readable(n.detail)}</span></span>;
           return <li key={i}>{n.question
             ? <button type="button" onClick={() => onAsk(n.question!)} title={`Ask: ${n.question}`}>{words}<Icon.Send size={14} /></button>
             : <div>{words}</div>}</li>;
         })}
-      </ul>
+      </ul>}
       {more > 0 && !all && <button type="button" className="link-button notices-more" onClick={() => setAll(true)}>Show {more} more</button>}
     </Card>
   );
@@ -305,13 +352,16 @@ function Doubt({ trust }: { trust?: Trust }) {
   return trust && trust !== "verified" ? <TrustChip trust={trust} /> : null;
 }
 
-export function Overview({ dataset, month, data, loading, onMonth, onAsk, onGroup }: {
+export function Overview({ dataset, month, data, loading, onMonth, goalCount, onAsk, onGoal, onPlan, onGroup }: {
   dataset: Dataset;
   month: string;
   data: OverviewData | null;
   loading: boolean;
   onMonth: (month: string) => void;
   onAsk: (question: string) => void;
+  goalCount: number;
+  onGoal: (goal: Pick<Goal, "kind" | "name">) => void;
+  onPlan: () => void;
   onGroup: Sort;
 }) {
   const [categoryTable, setCategoryTable] = useState(false);
@@ -329,7 +379,7 @@ export function Overview({ dataset, month, data, loading, onMonth, onAsk, onGrou
     <section className="board" aria-label="Overview" aria-busy={loading}>
       {dataset.months.length > 1 && <Months dataset={dataset} month={month} onMonth={onMonth} />}
       <div className="sheet">
-      <Notices key={`${dataset.source}|${dataset.transactions}`} dataset={dataset} onAsk={onAsk} />
+      {month === dataset.months[dataset.months.length - 1] && <MonthStory key={`${dataset.source}|${dataset.transactions}`} dataset={dataset} goalCount={goalCount} onAsk={onAsk} onGoal={onGoal} onPlan={onPlan} />}
       <Month data={data} month={month} loading={loading} day={day}
         onOpen={(next) => setChosen(next === null ? null : { month, day: next })} />
       {data && data.summary.trust !== "verified" && <TrustChip trust={data.summary.trust} />}
