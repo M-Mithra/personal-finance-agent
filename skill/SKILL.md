@@ -112,7 +112,7 @@ When converting:
    - One signed amount column: negative is `expense`, positive is `income`. Check the bank's convention on a few known rows first, because some banks invert it.
    - Separate debit and credit columns: debit is `expense`, credit is `income`.
 3. Mark money moved between the user's own accounts as `transfer`, not `expense`. This includes credit-card bill payments, "transfer to savings" and similar. Otherwise spending is double-counted. Mark merchant refunds as `refund`.
-4. Keep the bank's category if it has one. If it doesn't, leave `category` empty unless the user agrees to inferred categories, and then tell them the categories were inferred, not from the bank.
+4. Keep the bank's category if it has one. If it doesn't, leave `category` empty unless the user agrees to inferred categories, and then tell them the categories were inferred, not from the bank. With no categories in the file, the tool sorts well-known shops, bank fees and cash itself; the rest have no category, so say that a breakdown by category may be incomplete.
 5. Before running questions, show the user a short summary of the mapping: which columns you used, how you set direction, how many rows you marked as transfers or refunds, and any rows you dropped. Let them correct it.
 
 ## What it can answer
@@ -124,6 +124,7 @@ When converting:
 - Payments above or below an amount: "Any payment bigger than 5000 in September?"
 - Comparisons: "Compare August and September."
 - Money that came in: "How much money came in during August?", "Who paid me in August?" or "How much did I receive from Acme in August?" Refunds and moves between the user's own accounts are left out. Banks shorten names, so two payers can appear as one.
+- What comes next: "What bills are coming up?", "When is my next salary?" or "How much will I spend this month?" It goes by what already repeated monthly and counts from the last day in the file, not from today. Always pass on that these are expected dates and, for the month-end figure, an **estimate**; never present them as facts.
 - Changes: "Why did my September spending go up?" It compares with the previous month and lists the categories and merchants that moved most.
 
 - Months together: "How much did I spend in August and September combined?"
