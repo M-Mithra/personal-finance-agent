@@ -3,7 +3,7 @@ import { ApiError, api } from "./api";
 import { AskPanel } from "./components/AskPanel";
 import { DataPanel } from "./components/DataPanel";
 import { Overview } from "./components/Overview";
-import { Plan } from "./components/Plan";
+import { Plan, goalKey } from "./components/Plan";
 import { TaxBoard, TaxEmpty } from "./components/TaxBoard";
 import { TaxInputsPanel } from "./components/TaxInputs";
 import { Icon, Segmented } from "./components/ui";
@@ -355,7 +355,8 @@ export function App() {
           <div className={`ask-column${sheet.open ? " ask-open" : ""}`} ref={sheet.column}
             {...(sheet.open ? { role: "dialog", "aria-modal": true, "aria-label": "Ask" } : {})}>
             <AskResizer onWidth={setAskWidth} />
-            <AskPanel onClose={sheet.hide} dataset={dataset} providers={health?.providers ?? []} initialQuestion={params.get("q")} request={request}
+            <AskPanel goals={goals} onGoal={(goal) => setGoals([...goals.filter((g) => goalKey(g) !== goalKey(goal)), goal])}
+              onClose={sheet.hide} dataset={dataset} providers={health?.providers ?? []} initialQuestion={params.get("q")} request={request}
               mode={view === "tax" ? "tax" : "spending"} taxReady={Boolean(taxResult)} jurisdiction={taxResult?.report.pack.jurisdiction ?? null} />
           </div>
         </main>

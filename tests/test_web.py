@@ -125,9 +125,9 @@ class TestAsk(ServerTestCase):
         self.assertTrue(body["trajectory"])
         self.assertEqual(len(body["execution_id"]), 32)
 
-    def test_llm_provider_goes_through_the_loop(self) -> None:
+    def test_llm_provider_goes_through_the_coach(self) -> None:
         fake = FakeLLMClient([
-            FakeLLMClient.tool_call("spending_summary", {"period": "2025-08"}),
+            FakeLLMClient.tool_call("month_overview", {"month": "2025-08"}),
             FakeLLMClient.final_response("You spent USD 3459.67 in August 2025."),
         ])
         with patch.object(AppState, "client_for", return_value=fake):

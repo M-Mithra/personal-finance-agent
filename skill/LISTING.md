@@ -16,6 +16,7 @@ Give your agent a bank CSV or PDF statement and ask plain questions:
 - "Why did my spending go up?"
 - "What subscriptions do I have, and did any get more expensive?"
 - "How much did I save in August?"
+- "How am I doing, and how could I have 500 left over each month?"
 - "Old or new tax regime: which is cheaper for me?"
 
 What it does:
@@ -23,6 +24,8 @@ What it does:
 - **Spending answers.** Totals, categories, shops, largest expenses, comparisons, and what drove a change. Every figure is calculated with exact decimal arithmetic and then checked a second time.
 - **PDF statements that prove themselves.** Transactions are used only if they add up to the balances printed on the statement. If a row is missing, it points to where the numbers stop adding up. It reads bank account and credit card layouts, including Indian ones (lakh commas, UPI and NEFT entries).
 - **Money check-up.** Savings rate by month, regular bills and their yearly cost, price rises, and possible double charges.
+- **Goals and plans.** The month in short, monthly limits and saving goals kept on your computer, what spending less would keep, and what bills are expected next (estimates, and labelled that way).
+- **Several files together.** Months, accounts and cards in one go. Overlaps are counted once, and it asks before treating a transfer between your accounts as one.
 - **Tax preparation estimates.** India (old and new regime), US Form 1040, UK, and Australia, with the return form, deadlines, mismatches against AIS / 26AS / 1099 / P60, and a workpaper to review with a professional. It never files or pays anything.
 - **Asks instead of guessing.** If one payment makes up a large share of your spending, it asks whether you spent it or moved it to your own account, and remembers your answer on your computer. If a question is unclear, or a month isn't in your data, it says so.
 - **Doesn't trust hidden text.** In some PDFs, the text a program reads differs from what is printed. The tool detects that and reads the printed page instead (on a Mac), or refuses the file.

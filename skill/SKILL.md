@@ -1,6 +1,6 @@
 ---
 name: personal-finance-agent
-description: Answer questions about a person's own spending from a transactions CSV, bank export, or PDF bank/credit-card statement, with every figure computed and verified by code, never estimated. PDF statements are used only if they reconcile with their own printed balances. Use when the user asks how much they spent or saved, spending by category or merchant, largest expenses, how months compare, why spending changed, which subscriptions or regular bills they have, price rises, or possible double charges, and they have (or can export) their transactions as a file. Also prepares income-tax estimates (India ITR old vs new regime, US Form 1040, UK Self Assessment, other countries via a rule pack): verified tax, return form, deadlines, advance-tax interest, AIS/26AS/1099 mismatches, red flags and legal savings. The code runs locally and uploads nothing; its answers are read by the agent using it. Not for investment, credit, or loan advice; it never files returns or moves money.
+description: Answer questions about a person's own spending from a transactions CSV, bank export, or PDF bank/credit-card statement, with every figure computed and verified by code, never estimated. PDF statements are used only if they reconcile with their own printed balances. Use when the user asks how much they spent or saved, spending by category or merchant, largest expenses, how months compare, why spending changed, which subscriptions or regular bills they have, what is coming up, how to save more, how they are doing against goals, price rises, or possible double charges, and they have (or can export) their transactions as a file. Also prepares income-tax estimates (India ITR old vs new regime, US Form 1040, UK Self Assessment, other countries via a rule pack): verified tax, return form, deadlines, advance-tax interest, AIS/26AS/1099 mismatches and legal savings. The code runs locally and uploads nothing; its answers are read by the agent using it. Not for investment, credit or loan advice.
 ---
 
 # Personal Finance Agent
@@ -30,8 +30,11 @@ Commands:
 |---|---|
 | `import STATEMENT.pdf [-o FILE.csv]` | Convert a PDF (or text) statement to transactions and prove them against the statement's opening, running, and closing balances |
 | `check --csv FILE` | Validate a file before answering: usable and rejected rows, date range, currencies, and spending per month |
-| `ask "QUESTION" --csv FILE --json` | Answer one question. Always pass `--json` so you can read the status and verification |
+| `ask "QUESTION" --csv FILE --json [--previous "QUESTION"]` | Answer one question. For a follow-up ("and October?"), pass the question before it with `--previous`. Always pass `--json` so you can read the status and verification |
 | `checkup --csv FILE --json` | Review the whole file: savings rate per month, regular bills and their yearly cost, price rises, possible double charges |
+| `coach TOOL --csv FILE [...]` | Look up one thing for a money conversation (see "Talking about money") |
+| `goals [--csv FILE] [--set GOAL] [--remove GOAL]` | Show, save or delete the user's monthly goals, and compare a month with them |
+| `moves --csv FILE --csv FILE2 [--same ID] [--separate ID] [--forget ID]` | With several files: settle whether an equal amount in two of them is the same money |
 | `payees --csv FILE [--own NAME] [--spending NAME] [--forget NAME]` | List large payments only the user can explain, and save their answer: their own account (not spending) or real spending |
 | `chat --csv FILE` | Interactive session (only if the user wants to type questions themselves) |
 | `tax [SECTION] --profile P.json [--csv FILE] [--reported AIS.csv] --json` | Tax review: computation under every regime with verification, form, deadlines, advance tax, flags, planning. SECTION: `report` (default), `compute`, `compare`, `forms`, `deadlines`, `advance`, `flags`, `reconcile`, `plan`, `documents`, `classify`, `packs`, `init` |
@@ -59,9 +62,36 @@ A payment to the user's own second account looks like spending, and the file can
 
 The answer applies to **every** payment to or from that name, in every file, so check that this is what they mean. It is saved only on their computer (`~/.personal-finance-agent/payees.json`); `--forget "NAME"` deletes it. If the output says payments to their own accounts were left out, mention it.
 
+## Several files
+
+Repeat `--csv` to use several months, accounts or cards together, with any command: `ask "..." --csv jan.pdf --csv card.csv --json`. The same file or an overlapping month is counted once. Pass on the `note:` lines.
+
+Money sent from one of the user's accounts to another appears in both files. When a `question:` line or `same_money_questions` shows such a pair, **ask the user** whether it is the same money, then run `moves` with the same files and `--same ID` or `--separate ID`. Until then it counts as spending and as income; say so. Answers are saved on their computer in `~/.personal-finance-agent/moves.json` (dates and amounts).
+
+## Talking about money
+
+For open questions ("how am I doing?", "I want to save more", "where does it all go?"), look things up with `coach`, then answer like a helpful person: a few plain sentences, the answer first, and one useful next step. Never make the user feel judged.
+
+| Lookup | Gives |
+|---|---|
+| `coach story` | The latest month in short, what changed, and one thing to do |
+| `coach month_overview [--month YYYY-MM]` | Spent, money in, left over, change, groups, top payees |
+| `coach find_payments --name "NAME" [--month YYYY-MM]` | All payments to a shop, person or group |
+| `coach regular_and_upcoming` | Regular bills, what is expected next, month-end estimate, price changes |
+| `coach savings_plan --target AMOUNT` | What it takes to have that much left over each month |
+| `coach what_if --name "NAME" --percent-less N` | What spending less there would keep, a month and a year |
+| `coach goals [--month YYYY-MM]` | The saved goals against a month |
+| `coach calculate --operation add --a X --b Y` | One sum (`add`, `subtract`, `multiply`, `divide`, `percent`). Use it instead of doing arithmetic yourself |
+
+- Add `--csv FILE` to each. The output is JSON; a `problem` says what to change.
+- Call anything about the future, a savings plan or a what-if an **estimate**.
+- **Goals are the user's decision.** Suggest one if it helps, and run `goals --csv FILE --set` only after they agree: `--set all=30000`, `--set save=5000`, `--set "group:Dining=2000"` or `--set "payee:NAME=500"`, a month. `--remove` takes the same without the amount. They are saved on their computer in `~/.personal-finance-agent/goals.json`; goals set on the web page are separate, in the browser.
+
 ## Rules for reporting answers
 
-- **Only state figures that appear in the tool's output.** Don't add, average, round differently, or estimate numbers yourself. If the user wants a figure the tool doesn't produce, say so instead of computing it.
+- If `understood_as` is set, tell the user how their question was read.
+
+- **Only state figures that appear in the tool's output.** Don't add, average, round differently, or estimate numbers yourself; use `coach calculate` for a simple sum. If the user wants a figure the tool can't produce, say so instead of computing it.
 - Read `response_status` in the JSON:
   - `verified`: give the `response`, in your own words if you like, keeping every figure exactly as written.
   - `ambiguous`: the agent needs more information. Relay its clarifying question; don't pick an interpretation yourself.

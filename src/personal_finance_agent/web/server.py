@@ -61,20 +61,20 @@ from ..cli import (
     StatementOptions,
     STATEMENT_SUFFIXES,
     _import,
-    answer,
+    answer_in_words,
     load_transactions,
     report_from_import,
     state_to_dict,
     with_answers,
 )
 from ..config import AppConfig
-from ..follow_up import complete_question
+from ..coach_chat import converse
 from ..coach import GoalError, build_plan, parse_goals
 from ..models import Direction
 from ..own_accounts import OWN, SPENDING, PayeeFileError, forget, payee_key, payee_name, remember
 from ..runtime.state import ResponseStatus
-from ..rephrase import correct_spelling, rephrase
 from ..sorting import GROUPS, save_group
+from ..tax.advisor import is_tax_question
 from ..together import Combined, LoadedFile, combine
 from ..runtime.llm_loop import summarise_observation_for_llm
 from .overview import dataset_summary, month_overview
@@ -495,23 +495,34 @@ class _Handler(BaseHTTPRequestHandler):
         with self.app.lock:
             transactions = self.app.report.transactions
             tax = self.app.tax
-        spelled = correct_spelling(question, transactions)
-        full = complete_question(spelled, previous, transactions) or (spelled if spelled != question else None)
-        why = rephrase(full or question, transactions)
-        if why and why.startswith("Why did"):
-            full = why if why.lower().rstrip("?") != (full or question).lower().rstrip("?") else full
-        state = answer(full or question, transactions, client, self.app.config, tax)
-        if state.response_status in {ResponseStatus.UNSUPPORTED, ResponseStatus.AMBIGUOUS}:
-            other = rephrase(full or question, transactions)  # the same question in words the tools know
-            if other and other != full:
-                again = answer(other, transactions, None, self.app.config, tax)
-                if again.response_status is ResponseStatus.VERIFIED:
-                    full, state = other, again
-        if (previous and full is None and state.response_status is ResponseStatus.UNSUPPORTED
-                and len(question.split()) <= 4):
-            state.response = ("I'm not sure how that follows from your last question. Could you ask it in full? "
-                              "For example: \"How much did I spend in August?\"")
+        if client is not None and not is_tax_question(question, getattr(tax, "profile", None) is not None):
+            return self._coach(question, data, transactions, client, tax)
+        state, full = answer_in_words(question, transactions, previous, self.app.config, tax)
         return self._send_json(HTTPStatus.OK, {**_ask_payload(state, question), "understood_as": full})
+
+    def _coach(self, question: str, data: dict[str, Any], transactions, client, tax) -> None:
+        """The model leads the conversation; without a checked answer, the rules answer if they can."""
+        try:
+            goals = parse_goals(data.get("goals") or [])
+        except GoalError as exc:
+            return self._error(HTTPStatus.BAD_REQUEST, str(exc))
+        history = data.get("history") or []
+        if not isinstance(history, list) or len(history) > 20 or not all(
+                isinstance(h, dict) and isinstance(h.get("question"), str) and isinstance(h.get("answer"), str)
+                and len(h["question"]) <= 500 and len(h["answer"]) <= 6000 for h in history):
+            return self._error(HTTPStatus.BAD_REQUEST, "history must be a list of questions and answers")
+        reply = converse(question, transactions, client, goals=goals, history=[(h["question"], h["answer"]) for h in history])
+        state, understood_as = reply.state, None
+        if state.response_status is not ResponseStatus.VERIFIED:
+            plain, understood = answer_in_words(question, transactions, history[-1]["question"] if history else None, self.app.config, tax)
+            if plain.response_status is ResponseStatus.VERIFIED:
+                plain.model_identifier, plain.termination_reason = state.model_identifier, "model_fallback"
+                plain.response += "\n\nThe AI couldn't give a checked answer, so this was worked out on your computer without it."
+                for record in state.error_records:
+                    plain.add_error(record.category, record.message)
+                state, reply.steps, understood_as = plain, [], understood
+        payload = {**_ask_payload(state, question), "understood_as": understood_as, "steps": reply.steps, "proposal": reply.proposal}
+        return self._send_json(HTTPStatus.OK, payload)
 
     def _tax_sample(self) -> None:
         try:

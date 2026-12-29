@@ -33,6 +33,9 @@ uv run personal-finance-agent serve --open
 # Ask a question (uses the bundled sample data unless you pass --csv)
 uv run personal-finance-agent ask "How much did I spend in August?"
 uv run personal-finance-agent ask "Compare August and September" --csv my_transactions.csv
+uv run personal-finance-agent ask "and October?" --previous "How much did I spend in September?" --csv bank.csv --csv card.csv
+uv run personal-finance-agent coach story --csv bank.csv                       # the month in short, for an agent to read
+uv run personal-finance-agent goals --set "group:Dining=200" --csv bank.csv    # monthly goals, kept on this computer
 
 # Interactive session
 uv run personal-finance-agent chat --csv my_transactions.csv
@@ -208,7 +211,7 @@ Run the full test suite (offline, deterministic, no model needed):
 uv run python -m unittest discover -s tests
 ```
 
-Current test suite: **780 tests: 778 pass, 2 skipped** (the live-provider tests, off by default). LLM-loop and CLI tests use the scripted `FakeLLMClient`.
+Current test suite: **802 tests: 800 pass, 2 skipped** (the live-provider tests, off by default). LLM-loop and CLI tests use the scripted `FakeLLMClient`.
 
 Live provider tests call real models and only run when you opt in:
 

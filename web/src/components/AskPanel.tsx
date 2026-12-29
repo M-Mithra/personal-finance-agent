@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { ApiError, api } from "../api";
 import { ITEM, answerLines, money, monthLabel, monthName, readable, splitFigures, type Row } from "../format";
 import { DEVICE, ONLINE } from "../where";
-import type { Answer, Dataset, Evidence, Provider } from "../types";
+import type { Answer, Dataset, Evidence, Provider, Goal } from "../types";
 import { Icon, Segmented } from "./ui";
 
 interface Turn { id: number; file: string; question: string; answer?: Answer; error?: string; provider: string | null }
@@ -30,6 +30,13 @@ function suggestionsFor(dataset: Dataset | null): string[] {
   ];
 }
 
+const COACH_STARTERS = [
+  "How am I doing, honestly?",
+  "Where could I cut back without it hurting?",
+  "Help me have more left over each month",
+  "What should I watch out for next month?",
+];
+
 function taxSuggestions(jurisdiction: string | null): string[] {
   return [
     "How much tax do I owe?",
@@ -44,14 +51,14 @@ function taxSuggestions(jurisdiction: string | null): string[] {
 /** One step at a time. The steps follow a clock: the server sends its answer in one piece. */
 function Working({ model }: { model: string | null }) {
   const steps = model
-    ? ["Reading your question", `Asking ${model} where to look`, "Adding up the payments", "Checking every amount"]
+    ? ["Reading your question", "Deciding what to look at", "Looking through your payments", "Working it out", "Checking every amount"]
     : ["Reading your question", "Finding the payments", "Adding them up", "Checking the total"];
   const [tick, setTick] = useState(0);
   useEffect(() => {
     const timer = window.setInterval(() => setTick((n) => n + 1), 1400);
     return () => window.clearInterval(timer);
   }, []);
-  const late = model !== null && tick >= 10;
+  const late = model !== null && tick >= 16;
   const text = late ? `${model} is slow right now, still waiting` : steps[Math.min(tick, steps.length - 1)];
   return (
     <div className="working">
@@ -143,7 +150,32 @@ function checkLabel(a: Answer, model: string | null): { text: string; tone: "goo
   return { text: "This could not be fully checked", tone: "warn" };
 }
 
-function AnswerCard({ turn, model }: { turn: Turn; model: string | null }) {
+/** The coach's own words, in the order it wrote them. */
+function CoachBody({ text }: { text: string }) {
+  const blocks: { list: boolean; lines: string[] }[] = [];
+  for (const line of readable(text).split("\n").map((l) => l.trim()).filter(Boolean)) {
+    const list = ITEM.test(line), last = blocks[blocks.length - 1];
+    if (last && last.list && list) last.lines.push(line);
+    else blocks.push({ list, lines: [line] });
+  }
+  return <>{blocks.map((b, i) => b.list
+    ? <ul key={i} className="answer-list">{b.lines.map((line, j) => <li key={j}><Prose text={line.replace(ITEM, "")} /></li>)}</ul>
+    : <p key={i} className="coach-text"><Prose text={b.lines[0]} /></p>)}</>;
+}
+
+function GoalOffer({ goal, goals, onGoal }: { goal: Goal; goals: Goal[]; onGoal: (goal: Goal) => void }) {
+  const set = goals.some((g) => g.kind === goal.kind && g.name.toLowerCase() === goal.name.toLowerCase() && g.amount === goal.amount && g.currency === goal.currency);
+  const amount = money(goal.amount, goal.currency);
+  const words = goal.kind === "save" ? `Keep at least ${amount} a month` : `Spend at most ${amount} a month${goal.kind === "all" ? "" : ` on ${goal.name}`}`;
+  return (
+    <div className="goal-offer">
+      <span>{words}</span>
+      <button type="button" className="button button-small" disabled={set} onClick={() => onGoal(goal)}>{set ? "Goal set" : "Set goal"}</button>
+    </div>
+  );
+}
+
+function AnswerCard({ turn, model, goals, onGoal }: { turn: Turn; model: string | null; goals: Goal[]; onGoal: (goal: Goal) => void }) {
   const a = turn.answer;
   if (turn.error) {
     return <div className="alert alert-bad" role="alert"><div className="alert-title"><Icon.Alert size={16} />Couldn't answer</div><p>{turn.error}</p></div>;
@@ -154,7 +186,8 @@ function AnswerCard({ turn, model }: { turn: Turn; model: string | null }) {
   const check = checkLabel(a, model);
   return (
     <article className="answer">
-      <AnswerBody answer={a} />
+      {a.termination_reason === "coach" ? <CoachBody text={a.response} /> : <AnswerBody answer={a} />}
+      {a.proposal && <GoalOffer goal={a.proposal} goals={goals} onGoal={onGoal} />}
       {check && (
         <details className="work">
           <summary className={`tone-${check.tone}`}>
@@ -162,6 +195,7 @@ function AnswerCard({ turn, model }: { turn: Turn; model: string | null }) {
             {check.text}<Icon.Chevron size={12} className="work-chevron" />
           </summary>
           <div className="work-body">
+            {a.steps && a.steps.length > 0 && <ul className="work-steps">{a.steps.map((step) => <li key={step}>{readable(step)}</li>)}</ul>}
             {a.evidence.length > 0 && (
               <ul className="work-steps">
                 {a.evidence.map((e, i) => {
@@ -171,7 +205,7 @@ function AnswerCard({ turn, model }: { turn: Turn; model: string | null }) {
               </ul>
             )}
             {notes.length > 0 && <ul className="notes">{notes.map((n, i) => <li key={i}>{readable(n)}</li>)}</ul>}
-            {a.model && <p className="faint">The check covers amounts. Read {model ?? "the model"}'s explanations with care.</p>}
+            {a.model && <p className="faint">Every amount was looked up in your data. The check can't tell if {model ?? "the model"} matched it to the right name, so read explanations with care.</p>}
             {!ONLINE && ( // only useful to whoever runs the code
               <details className="work-log">
                 <summary>Technical log</summary>
@@ -198,14 +232,15 @@ function ModelNotice({ provider, name, onAccept, onCancel }: {
     <div className="notice-wrap" onKeyDown={(e) => { if (e.key === "Escape") { e.nativeEvent.stopImmediatePropagation(); onCancel(); } }}>
       <div className="notice" role="dialog" aria-labelledby="notice-title">
         <h3 id="notice-title">{online ? `What ${name} sees` : `${name} runs a model on your own machine`}</h3>
-        <p>{name} picks which sums to run and words the answer. The sums themselves are always done here.</p>
+        <p>{name} leads the conversation: it decides what to look up and words the answer. The sums are always done here.</p>
         <div className="notice-lists">
           <div>
             <h4>{online ? "Sent to Google" : "Given to the model"}</h4>
             <ul>
-              <li>Your question, as you type it</li>
+              <li>This conversation, as you type it</li>
               <li>Totals by month, shop and category</li>
-              <li>Your largest payments</li>
+              <li>Single payments it looks up: date, amount and name</li>
+              <li>Your goals</li>
               <li>Names of shops and people you paid</li>
             </ul>
           </div>
@@ -239,7 +274,9 @@ function followUps(turn: Turn, months: string[]): string[] {
   return [...(total ? ["Why?"] : []), `And ${monthName(before)}?`];
 }
 
-export function AskPanel({ onClose, dataset, providers, initialQuestion, request = null, mode = "spending", taxReady = false, jurisdiction = null }: {
+export function AskPanel({ goals, onGoal, onClose, dataset, providers, initialQuestion, request = null, mode = "spending", taxReady = false, jurisdiction = null }: {
+  goals: Goal[];
+  onGoal: (goal: Goal) => void;
   onClose: () => void; // used where the chat opens over the page
   dataset: Dataset | null;
   providers: Provider[];
@@ -280,7 +317,9 @@ export function AskPanel({ onClose, dataset, providers, initialQuestion, request
     setDraft("");
     setBusy(true);
     try {
-      const answer = await api.ask(text, provider, previous);
+      const history = turns.filter((t) => t.file === file && t.provider !== null && t.answer?.response_status === "verified")
+        .slice(-6).map((t) => ({ question: t.question, answer: t.answer!.response }));
+      const answer = await api.ask(text, provider, provider === null ? previous : null, provider === null ? null : { history, goals });
       setTurns((t) => t.map((turn) => turn.id === id ? { ...turn, answer } : turn));
     } catch (error) {
       setTurns((t) => t.map((turn) => turn.id === id ? { ...turn, error: (error as ApiError).message } : turn));
@@ -313,7 +352,7 @@ export function AskPanel({ onClose, dataset, providers, initialQuestion, request
   }, [request]);
 
   const usable = providers.filter((p) => p.available);
-  const suggestions = tax ? (taxReady ? taxSuggestions(jurisdiction) : []) : suggestionsFor(dataset);
+  const suggestions = tax ? (taxReady ? taxSuggestions(jurisdiction) : []) : provider !== null ? COACH_STARTERS : suggestionsFor(dataset);
   const latest = turns[turns.length - 1];
   const carryOn = !tax && latest?.file === file ? followUps(latest, dataset?.months ?? []) : [];
   const next = [...carryOn, ...suggestions.filter((q) => !turns.some((t) => t.question === q || t.answer?.request === q))]
@@ -332,7 +371,7 @@ export function AskPanel({ onClose, dataset, providers, initialQuestion, request
           <div className="ask-start">
             <p>{tax
               ? taxReady ? "Ask about regimes, forms, deadlines, notices or savings." : "Work out your return first, then ask about it here."
-              : "Ask in your own words, or start with one of these."}</p>
+              : provider !== null ? "Talk to it like a person. It looks things up as it goes." : "Ask in your own words, or start with one of these."}</p>
             <div className="starters">
               {suggestions.map((q) => <button key={q} type="button" className="starter" onClick={() => void ask(q)}>{q}<Icon.Send size={14} /></button>)}
             </div>
@@ -341,7 +380,7 @@ export function AskPanel({ onClose, dataset, providers, initialQuestion, request
           <div key={turn.id} className="turn">
             <div className="question">{turn.question}</div>
             {turn.answer?.understood_as && <p className="taken-as">Taken as: {readable(turn.answer.understood_as)}</p>}
-            <AnswerCard turn={turn} model={turn.provider === null ? null : providerName(providers, turn.provider)} />
+            <AnswerCard turn={turn} goals={goals} onGoal={onGoal} model={turn.provider === null ? null : providerName(providers, turn.provider)} />
             {i === turns.length - 1 && turn.answer && next.length > 0 && (
               <div className="follow-ups">
                 {next.map((q) => <button key={q} type="button" className="suggestion" onClick={() => void ask(q)}>{q}</button>)}
@@ -369,7 +408,7 @@ export function AskPanel({ onClose, dataset, providers, initialQuestion, request
         <p className={`where${provider === "gemini" ? " where-out" : ""}`}>
           {provider === "gemini" ? <Icon.Cloud size={14} /> : <Icon.Lock size={13} />}
           <span>{provider === "gemini"
-            ? <>Google gets totals and shop names, not your statement. <button type="button" className="link-button" onClick={() => setPending("gemini")}>See what is sent</button></>
+            ? <>Google gets this chat, totals and shop names, not your statement. <button type="button" className="link-button" onClick={() => setPending("gemini")}>See what is sent</button></>
             : tax ? "Private. Estimates to review with a CA or CPA; nothing is filed or paid."
               : `Private. Nothing leaves this ${DEVICE}.`}</span>
         </p>

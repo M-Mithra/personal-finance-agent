@@ -747,3 +747,9 @@ details.work[open] > summary .work-chevron { transform: rotate(90deg); }
   .topbar .segmented button { padding: 0 9px; }
 }
 @media (max-width: 860px) { .layout-plan .rail { order: 2; } }
+
+/* the AI coach */
+.coach-text { margin: 0; font-size: 15px; line-height: 1.55; overflow-wrap: anywhere; }
+.goal-offer { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; border: 1px solid var(--border-strong); border-radius: 12px; font-size: 14px; font-weight: 560; }
+.goal-offer span { min-width: 0; overflow-wrap: anywhere; }
+.goal-offer .button { flex: none; }

@@ -30,11 +30,16 @@ from typing import Any, Callable, TextIO
 
 from . import __version__
 from .checkup import build_checkup, checkup_to_dict, verify_checkup
-from .cli import CLIError, DataReport, StatementOptions, answer, load_transactions, state_to_dict
+from .cli import CLIError, DataReport, StatementOptions, answer_in_words, load_transactions, state_to_dict
+from .coach import GoalError, parse_goals
+from .coach_chat import ToolProblem
+from .coach_cli import run_tool
 from .config import AppConfig
 from .runtime.llm_loop import summarise_observation_for_llm
+from .own_accounts import PayeeFileError
 from .tax import DISCLAIMER
 from .tax.cli import STARTERS, _sections
+from .together import load_moves, load_together
 from .web.overview import dataset_summary, month_overview
 from .web.tax_api import (
     SAMPLE_TRANSACTIONS,
@@ -61,7 +66,15 @@ compute or adjust them yourself.
 
 Spending: the bundled sample data is loaded at start. Call load_data with a CSV
 or PDF statement path to analyse the user's own data, then month_overview,
-money_checkup or ask.
+money_checkup or ask. Several months or accounts go in one load_data call (paths).
+If same_money_questions comes back, ask the user whether each pair is one transfer
+between their own accounts, then load again with same_money or separate_money.
+
+Money conversations ("how am I doing", "I want to save more"): start with
+month_story, look up what you need with find_payments, whats_next, savings_plan,
+what_if, check_goals and calculate, then answer in a few plain sentences with one
+useful next step. Never do sums yourself. Goals are the user's to set: suggest one,
+wait for a yes, then pass it to check_goals. This server does not save goals.
 
 Tax: tax_starter_profile gives a blank profile (IN, US, UK; tax_packs lists every
 country and year). Fill it from the user's Form 16 / W-2 / P60, then tax_report.
@@ -150,28 +163,50 @@ def _str(args: dict[str, Any], key: str) -> str | None:
     return value
 
 
+def _strings(args: dict[str, Any], key: str) -> list[str]:
+    value = args.get(key) or []
+    if not isinstance(value, list) or len(value) > 20 or not all(isinstance(v, str) and v for v in value):
+        raise ToolInputError(f"{key} must be a list of up to 20 strings")
+    return value
+
+
 def _load_data(state: ServerState, args: dict[str, Any]) -> dict[str, Any]:
     sample = _str(args, "sample")
     path = _str(args, "path")
-    if sample and path:
+    paths = _strings(args, "paths")
+    if path and paths:
+        raise ToolInputError("give either path or paths, not both")
+    answers = {**dict.fromkeys(_strings(args, "same_money"), True), **dict.fromkeys(_strings(args, "separate_money"), False)}
+    if answers and len(paths) < 2:
+        raise ToolInputError("same_money and separate_money need the same paths as before")
+    if sample and (path or paths):
         raise ToolInputError("give either path or sample, not both")
     year = args.get("year")
     if year is not None and (not isinstance(year, int) or isinstance(year, bool)):
         raise ToolInputError("year must be a whole number")
     options = StatementOptions(_str(args, "currency"), _str(args, "date_order"), year, _str(args, "account_type"))
     try:
-        if path:
-            target = state.resolve(path, "path")
+        if len(paths) > 1:
+            reports = [load_transactions(state.resolve(p, "paths"), options) for p in paths]
+            report, name = load_together(reports, {**load_moves(), **answers}), f"{len(paths)} files"
+            unknown = set(answers) - {m["id"] for m in report.moves}
+            if unknown:
+                raise ToolInputError(f"no pair with id {', '.join(sorted(unknown))}; use the ids from same_money_questions")
+        elif path or paths:
+            target = state.resolve(path or paths[0], "path")
             report, name = load_transactions(target, options), target.name
         elif sample == "tax_india":
             report, name = load_transactions(SAMPLE_TRANSACTIONS), "Tax sample (India, FY 2025-26)"
             state.set_tax(sample_inputs())
         else:
             report, name = load_transactions(None), "Sample data"
-    except (CLIError, TaxInputError) as exc:
+    except (CLIError, TaxInputError, PayeeFileError) as exc:
         raise ToolInputError(str(exc)) from exc
     state.report, state.source_name = report, name
     summary = dataset_summary(report, name)
+    if report.batches:
+        summary["file_notes"] = list(report.file_notes)
+        summary["same_money_questions"] = [m for m in report.moves if m["same"] is None]
     if sample == "tax_india":
         summary["tax_inputs_loaded"] = True
         summary["next"] = "Call tax_report with no arguments to review the example return."
@@ -203,10 +238,25 @@ def _ask(state: ServerState, args: dict[str, Any]) -> dict[str, Any]:
         raise ToolInputError("question is required")
     if len(question) > 500:
         raise ToolInputError("question is too long (500 characters max)")
-    agent_state = answer(question, state.report.transactions, None, state.config, state.tax)
+    previous = _str(args, "previous")
+    if previous and len(previous) > 500:
+        raise ToolInputError("previous is too long (500 characters max)")
+    agent_state, understood = answer_in_words(question, state.report.transactions, previous, state.config, state.tax)
     payload = state_to_dict(agent_state)
+    payload["understood_as"] = understood
     payload["evidence"] = [summarise_observation_for_llm(o) for o in agent_state.observations]
     return payload
+
+
+def _coach_tool(tool: str) -> Callable[[ServerState, dict[str, Any]], dict[str, Any]]:
+    def handler(state: ServerState, args: dict[str, Any]) -> dict[str, Any]:
+        given = {k: v for k, v in args.items() if k != "goals" and v is not None}
+        try:
+            goals = parse_goals(args.get("goals") or [])
+            return run_tool(tool, state.report.transactions, given, goals)
+        except (ToolProblem, GoalError) as exc:
+            raise ToolInputError(str(exc)) from exc
+    return handler
 
 
 def _tax_packs(state: ServerState, args: dict[str, Any]) -> list[dict[str, Any]]:
@@ -302,6 +352,8 @@ _PROFILE_SCHEMA = {"type": "object", "description": "Taxpayer profile, as from t
                    "(docs/14_tax_assistant.md section 4). Unknown fields are rejected.",
                    "additionalProperties": True}
 
+_MONTH_SCHEMA = {"type": "string", "pattern": r"^\d{4}-\d{2}$", "description": "YYYY-MM; leave out for the latest month (find_payments: all months)"}
+
 TOOLS: tuple[Tool, ...] = (
     Tool("load_data", "Load transactions",
          "Load the user's transactions: a CSV export or a PDF/text bank statement (used only if it reconciles "
@@ -310,6 +362,12 @@ TOOLS: tuple[Tool, ...] = (
          "Paths must be inside the folders the server allows.",
          _schema({
              "path": {"type": "string", "description": "CSV, PDF or TXT file"},
+             "paths": {"type": "array", "items": {"type": "string"}, "maxItems": 20,
+                       "description": "several files put together: more months, or other accounts of the same person"},
+             "same_money": {"type": "array", "items": {"type": "string"},
+                            "description": "ids from same_money_questions the user says are one transfer between their own accounts"},
+             "separate_money": {"type": "array", "items": {"type": "string"},
+                                "description": "ids the user says are two unrelated payments"},
              "sample": {"type": "string", "enum": ["spending", "tax_india"]},
              "currency": {"type": "string", "description": "statement currency, e.g. USD, INR (statements only)"},
              "date_order": {"type": "string", "enum": ["dmy", "mdy"], "description": "statements only"},
@@ -334,8 +392,48 @@ TOOLS: tuple[Tool, ...] = (
          "merchants, largest expenses, or tax questions (after tax_report) such as which form to file, regime "
          "choice, deadlines, red flags, savings. Returns the answer, its status (verified, ambiguous, "
          "unsupported, incomplete, ...), the verification of each figure and the evidence. Out-of-scope requests "
-         "(investment, credit, loan advice) are declined; pass that on rather than answering yourself.",
-         _schema({"question": {"type": "string", "maxLength": 500}}, ("question",)), _ask),
+         "(investment, credit, loan advice) are declined; pass that on rather than answering yourself. Everyday "
+         "wording and small spelling mistakes are fine; understood_as says how the question was read, so tell the user.",
+         _schema({"question": {"type": "string", "maxLength": 500},
+                  "previous": {"type": "string", "maxLength": 500,
+                               "description": "the question before it, for a follow-up such as 'and October?'"}},
+                 ("question",)), _ask),
+    Tool("month_story", "The month in short",
+         "The latest month in a few sentences: what was spent, what changed and why, and one thing to do about it.",
+         _schema(), _coach_tool("story")),
+    Tool("find_payments", "Find payments",
+         "Payments to one shop, person or group: how many, the total, the total per month and the latest ones.",
+         _schema({"name": {"type": "string", "description": "part of the payee's name, or a group such as Dining"},
+                  "month": _MONTH_SCHEMA}, ("name",)), _coach_tool("find_payments")),
+    Tool("whats_next", "What comes next",
+         "Monthly bills and income, what is expected next, a month-end estimate, price changes and possible double "
+         "charges. Dates and month-end figures are estimates from past months; say so.",
+         _schema(), _coach_tool("regular_and_upcoming")),
+    Tool("savings_plan", "Savings plan",
+         "What it would take to have a certain amount left over each month: the usual amount left, the gap, and equal "
+         "cuts in flexible spending that would close it. An estimate from recent months.",
+         _schema({"target": {"type": "number", "description": "amount to have left over each month"}}, ("target",)),
+         _coach_tool("savings_plan")),
+    Tool("what_if", "What if I spent less",
+         "What spending less on one group or payee would keep, per month and per year. An estimate from recent months.",
+         _schema({"name": {"type": "string", "description": "the group or payee"},
+                  "percent_less": {"type": "number", "minimum": 1, "maximum": 100}}, ("name", "percent_less")),
+         _coach_tool("what_if")),
+    Tool("check_goals", "Check goals",
+         "Compare a month with the user's own goals: what is used, what is left, and what is left per day in a month "
+         "under way. Pass only goals the user agreed to; nothing is saved.",
+         _schema({"goals": {"type": "array", "maxItems": 12, "items": {
+             "type": "object", "additionalProperties": False, "required": ["kind", "amount", "currency"], "properties": {
+                 "kind": {"type": "string", "enum": ["all", "group", "payee", "save"],
+                          "description": "all = limit on all spending; save = amount to have left over"},
+                 "name": {"type": "string", "description": "the group or payee; empty for all and save"},
+                 "amount": {"type": "string", "description": "amount a month, such as 250.00"},
+                 "currency": {"type": "string"}}}}, "month": _MONTH_SCHEMA}, ("goals",)), _coach_tool("goals")),
+    Tool("calculate", "One exact sum",
+         "One sum with two numbers from earlier results or from the user, so you never do arithmetic yourself.",
+         _schema({"operation": {"type": "string", "enum": ["add", "subtract", "multiply", "divide", "percent"],
+                                "description": "percent = a as a percentage of b"},
+                  "a": {"type": "string"}, "b": {"type": "string"}}, ("operation", "a", "b")), _coach_tool("calculate")),
     Tool("tax_packs", "Tax rule packs",
          "List the tax rule packs: country, tax year, currency, law, the date the figures were checked, status "
          "and official sources. Add a country with a JSON pack (docs/14_tax_assistant.md section 3).",
