@@ -1,24 +1,28 @@
 import { useEffect, useRef, useState } from "react";
 import { ApiError, api } from "../api";
-import { monthLabel, splitFigures, titleCase } from "../format";
+import { ITEM, answerLines, money, monthLabel, monthName, readable, splitFigures, type Row } from "../format";
 import type { Answer, Dataset, Evidence, Provider } from "../types";
-import { Icon, Segmented, StatusBadge, TrustChip } from "./ui";
+import { Icon, Segmented } from "./ui";
 
 interface Turn { id: number; question: string; answer?: Answer; error?: string; provider: string | null }
+
+const LOCAL = "On this computer";
+
+function providerName(providers: Provider[], id: string | null): string {
+  return id === null ? LOCAL : (providers.find((p) => p.id === id)?.label ?? id).split(" · ")[0];
+}
 
 function suggestionsFor(dataset: Dataset | null): string[] {
   const months = dataset?.months ?? [];
   if (!months.length) return [];
-  const last = monthLabel(months[months.length - 1], true).split(" ")[0];
-  const prev = months.length > 1 ? monthLabel(months[months.length - 2], true).split(" ")[0] : null;
+  const last = monthName(months[months.length - 1]);
+  const prev = months.length > 1 ? monthName(months[months.length - 2]) : null;
   return [
-    `How much did I spend in ${last}?`,
-    prev ? `Why did my ${last} spending change?` : `What were my biggest expenses in ${last}?`,
-    prev ? `Compare ${prev} and ${last}` : `Break down ${last} by category`,
     `Where did I spend the most in ${last}?`,
+    prev ? `Why did my ${last} spending change?` : `How much did I spend in ${last}?`,
     `What were my biggest expenses in ${last}?`,
-    "Should I invest in stocks?",
-  ].filter((q, i, all) => all.indexOf(q) === i).slice(0, 5);
+    prev ? `Compare ${prev} and ${last}` : `Break down ${last} by category`,
+  ];
 }
 
 function taxSuggestions(jurisdiction: string | null): string[] {
@@ -32,107 +36,188 @@ function taxSuggestions(jurisdiction: string | null): string[] {
   ].filter((q) => jurisdiction === "US" || !q.includes("itemize"));
 }
 
-function ProofTrail({ answer }: { answer: Answer }) {
-  const stages = new Set(answer.trajectory.map((t) => t.stage));
-  const trusts = answer.verification.map((v) => v.trust);
-  const recognized = answer.intent_status === "recognized";
-  type State = "done" | "fail" | "skip";
-  const steps: { label: string; state: State }[] = [
-    { label: "Understood", state: recognized ? "done" : "fail" },
-    { label: "Planned", state: stages.has("plan") || answer.tools.length ? "done" : "skip" },
-    { label: answer.tools.length ? `Computed · ${answer.tools.length}` : "Computed", state: answer.tools.length ? "done" : "skip" },
-    {
-      label: trusts.length ? `Verified · ${trusts.filter((t) => t === "verified").length}/${trusts.length}` : "Verified",
-      state: !trusts.length ? "skip" : trusts.every((t) => t === "verified") ? "done" : "fail",
-    },
-    { label: "Answered", state: answer.response_status === "verified" ? "done" : recognized ? "fail" : "skip" },
-  ];
+/** One step at a time. The steps follow a clock: the server sends its answer in one piece. */
+function Working({ model }: { model: string | null }) {
+  const steps = model
+    ? ["Reading your question", `Asking ${model} where to look`, "Adding up the payments", "Checking every amount"]
+    : ["Reading your question", "Finding the payments", "Adding them up", "Checking the total"];
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    const timer = window.setInterval(() => setTick((n) => n + 1), 1400);
+    return () => window.clearInterval(timer);
+  }, []);
+  const late = model !== null && tick >= 10;
+  const text = late ? `${model} is slow right now, still waiting` : steps[Math.min(tick, steps.length - 1)];
   return (
-    <div className="proof" aria-label="How this answer was produced">
-      {steps.map((step, index) => (
-        <span key={step.label} style={{ display: "contents" }}>
-          {index > 0 && <span className="proof-link" aria-hidden="true" />}
-          <span className={`proof-step ${step.state}`}>
-            <span className="proof-dot">{step.state === "done" ? <Icon.Check size={10} strokeWidth={3.5} /> : step.state === "fail" ? <Icon.X size={10} strokeWidth={3.5} /> : null}</span>
-            {step.label}
-          </span>
-        </span>
-      ))}
+    <div className="working">
+      <span className="working-bars" aria-hidden="true"><i /><i /><i /><i /></span>
+      <span className="sr-only">Working on your answer</span>
+      <span key={text} className="working-step" aria-hidden="true">{text}</span>
     </div>
   );
 }
 
-const EVIDENCE_KEYS: Record<string, [string, string][]> = {
-  spending_summary: [["period_label", "Period"], ["total", "Total"], ["transaction_count", "Transactions"]],
-  period_comparison: [["period_a_label", "From"], ["period_b_label", "To"], ["total_a", "Before"], ["total_b", "After"], ["absolute_difference", "Change"], ["percentage_difference", "Change %"]],
-  category_analysis: [["period_label", "Period"], ["total_spending", "Total"], ["category_count", "Categories"]],
-  merchant_analysis: [["period_label", "Period"], ["total_spending", "Total"], ["merchant_count", "Merchants"]],
-  noteworthy_transactions: [["period_label", "Period"], ["largest_count", "Listed"]],
+function rowsFrom(evidence: Evidence[]): { rows: Row[]; currency: string | null }[] {
+  const text = (value: unknown) => (typeof value === "string" ? value : null);
+  return evidence.filter((e) => e.success && e.result_summary).map((e) => {
+    const s = e.result_summary as Record<string, unknown>;
+    const list = (s.categories ?? s.top_categories ?? s.top_merchants ?? s.largest ?? []) as Record<string, unknown>[];
+    const rows = list.map((r) => ({
+      name: text(r.category) ?? text(r.merchant) ?? "",
+      total: text(r.total) ?? text(r.amount) ?? "",
+    })).filter((r) => r.name && r.total);
+    return { rows, currency: text(s.currency) };
+  });
+}
+
+/** The verified rows an answer talks about, if it lists several of them. */
+function rowsInAnswer(answer: Answer, text: string): { rows: Row[]; currency: string | null } {
+  let best: { rows: Row[]; currency: string | null } = { rows: [], currency: null };
+  for (const { rows, currency } of rowsFrom(answer.evidence)) {
+    const named = rows.filter((r) => text.includes(money(r.total, currency)) && text.includes(r.name));
+    if (named.length >= 3 && named.length > best.rows.length) best = { rows: named, currency };
+  }
+  return best;
+}
+
+function Prose({ text }: { text: string }) {
+  return <>{splitFigures(text).map((part, i) => part.figure ? <strong key={i} className="amount">{part.text}</strong> : <span key={i}>{part.text}</span>)}</>;
+}
+
+function AnswerBody({ answer }: { answer: Answer }) {
+  const text = readable(answer.response);
+  const { rows: found, currency } = rowsInAnswer(answer, text);
+  const { lines, listed } = answerLines(text, found, currency);
+  const rows = listed ? found : [];
+  const most = Math.max(...rows.map((r) => Number(r.total)), 1);
+  const plain = lines.filter((l) => !ITEM.test(l));
+  const items = lines.filter((l) => ITEM.test(l));
+  const note = plain.length > 1 && plain[plain.length - 1].startsWith("Not counted:") ? plain.pop() : null;
+  return (
+    <>
+      {plain.map((line, i) => <p key={i} className={i === 0 ? "answer-lead" : "answer-text"}><Prose text={line} /></p>)}
+      {items.length > 0 && <ul className="answer-list">{items.map((line, i) => <li key={i}><Prose text={line.replace(ITEM, "")} /></li>)}</ul>}
+      {rows.length > 0 && (
+        <ol className="mini-bars">
+          {rows.map((r, i) => (
+            <li key={`${r.name}-${i}`} style={{ animationDelay: `${i * 35}ms` }}>
+              <span className="mini-name" title={r.name}>{r.name}</span>
+              <span className="mini-total">{money(r.total, currency)}</span>
+              <span className="mini-track" aria-hidden="true"><span style={{ width: `${Math.max((Number(r.total) / most) * 100, 1)}%` }} /></span>
+            </li>
+          ))}
+        </ol>
+      )}
+      {note && <p className="answer-note"><Icon.Swap size={15} /><span><Prose text={note} /></span></p>}
+    </>
+  );
+}
+
+const TOOL_WORDS: Record<string, string> = {
+  spending_summary: "Added up your spending",
+  category_analysis: "Added up each category",
+  merchant_analysis: "Added up each shop",
+  noteworthy_transactions: "Sorted your payments by size",
+  period_comparison: "Compared the two months",
 };
 
-function EvidenceItem({ item, trust }: { item: Evidence; trust?: string }) {
-  const summary = item.result_summary ?? {};
-  const keys = EVIDENCE_KEYS[item.action_name] ?? [];
-  return (
-    <div className="evidence-item">
-      <strong>{titleCase(item.action_name)}</strong>
-      {trust && <TrustChip trust={trust} />}
-      <div className="kv">
-        {item.success ? keys.filter(([k]) => summary[k] != null).map(([k, label]) => (
-          <span key={k}>{label} <b>{String(summary[k])}</b></span>
-        )) : <span style={{ color: "var(--bad-ink)" }}>{item.error}</span>}
-      </div>
-    </div>
-  );
+function evidenceLabel(e: Evidence): string {
+  const s = e.result_summary ?? {};
+  const months = [s.period_label, s.period_a_label, s.period_b_label].filter((m): m is string => typeof m === "string");
+  const words = TOOL_WORDS[e.action_name] ?? "Checked your data";
+  return months.length ? `${words}: ${months.map((m) => /^\d{4}-\d{2}$/.test(m) ? monthLabel(m, true) : m).join(" and ")}` : words;
 }
 
-function AnswerCard({ turn }: { turn: Turn }) {
+function checkLabel(a: Answer, model: string | null): { text: string; tone: "good" | "warn" } | null {
+  if (a.response_status === "verified") {
+    if (a.termination_reason === "model_fallback") return { text: "Worked out and checked on this computer", tone: "good" };
+    return { text: a.model && model ? `Amounts checked · worded by ${model}` : "Amounts checked", tone: "good" };
+  }
+  if (a.response_status === "ambiguous" || a.response_status === "unsupported") return null; // the reply says it all
+  return { text: "This could not be fully checked", tone: "warn" };
+}
+
+function AnswerCard({ turn, model }: { turn: Turn; model: string | null }) {
   const a = turn.answer;
   if (turn.error) {
     return <div className="alert alert-bad" role="alert"><div className="alert-title"><Icon.Alert size={16} />Couldn't answer</div><p>{turn.error}</p></div>;
   }
-  if (!a) {
-    return <div className="thinking" aria-live="polite"><span className="pulse" />Understanding, computing, verifying…</div>;
-  }
-  const trustFor = (tool: string) => a.verification.find((v) => v.tool === tool)?.trust;
+  if (!a) return <Working model={model} />;
+  // The extra steps are already in the list of checks above.
+  const notes = a.notes.filter((n) => !n.startsWith("follow-up action added"));
+  const check = checkLabel(a, model);
   return (
     <article className="answer">
-      <p className="answer-text">
-        {splitFigures(a.response).map((part, i) => part.figure
-          ? <span key={i} className="figure" title="Computed by a deterministic tool and independently re-verified">{part.text}</span>
-          : <span key={i}>{part.text}</span>)}
-      </p>
-      <div className="answer-meta">
-        <StatusBadge status={a.response_status} />
-        {a.model && <span className="chip chip-neutral" title="Model used to plan the steps; figures still come from tools">{a.model}</span>}
-        {a.duration_ms != null && <span className="faint" style={{ fontSize: 11.5 }}>{a.duration_ms < 1000 ? `${Math.max(1, Math.round(a.duration_ms))} ms` : `${(a.duration_ms / 1000).toFixed(1)} s`}</span>}
-      </div>
-      {a.intent_status === "recognized" && <ProofTrail answer={a} />}
-      <details className="work">
-        <summary><Icon.Chevron size={13} />Show the work</summary>
-        <div className="work-body">
-          {a.evidence.length > 0 && (
-            <div className="work-section">
-              <h4>Evidence</h4>
-              <div className="evidence">{a.evidence.map((e, i) => <EvidenceItem key={i} item={e} trust={trustFor(e.action_name)} />)}</div>
-            </div>
-          )}
-          {(a.errors.length > 0 || a.notes.length > 0) && (
-            <div className="work-section">
-              <h4>Notes</h4>
-              <ul className="notes">{[...a.errors, ...a.notes].map((n, i) => <li key={i}>{n}</li>)}</ul>
-            </div>
-          )}
-          <div className="work-section">
-            <h4>Trace</h4>
-            <ol className="timeline">
-              {a.trajectory.map((t, i) => <li key={i}><span className="stage">{t.stage}</span>{t.description}</li>)}
-            </ol>
+      <AnswerBody answer={a} />
+      {check && (
+        <details className="work">
+          <summary className={`tone-${check.tone}`}>
+            {check.tone === "good" ? <Icon.Check size={14} strokeWidth={2.6} /> : <Icon.Alert size={14} />}
+            {check.text}<Icon.Chevron size={12} className="work-chevron" />
+          </summary>
+          <div className="work-body">
+            {a.evidence.length > 0 && (
+              <ul className="work-steps">
+                {a.evidence.map((e, i) => {
+                  const trust = a.verification.find((v) => v.tool === e.action_name)?.trust;
+                  return <li key={i}>{evidenceLabel(e)}<span className="faint">{!e.success ? " · failed" : trust === "verified" ? " · a second calculation agreed" : " · not confirmed"}</span></li>;
+                })}
+              </ul>
+            )}
+            {notes.length > 0 && <ul className="notes">{notes.map((n, i) => <li key={i}>{readable(n)}</li>)}</ul>}
+            {a.model && <p className="faint">The check covers amounts. Read {model ?? "the model"}'s explanations with care.</p>}
+            <details className="work-log">
+              <summary>Technical log</summary>
+              {a.errors.length > 0 && <ul className="notes">{a.errors.map((n, i) => <li key={i}>{n}</li>)}</ul>}
+              <ol>{a.trajectory.map((t, i) => <li key={i}><b>{t.stage}</b> {t.description}</li>)}</ol>
+              <p>{[a.model, a.duration_ms != null && `${(a.duration_ms / 1000).toFixed(2)} s`, `run ${a.execution_id}`].filter(Boolean).join(" · ")}</p>
+            </details>
           </div>
-          <div className="faint mono">run {a.execution_id}</div>
-        </div>
-      </details>
+        </details>
+      )}
     </article>
+  );
+}
+
+/** Shown before a model may answer: what it gets, and what it never gets. */
+function ModelNotice({ provider, name, onAccept, onCancel }: {
+  provider: string; name: string; onAccept: () => void; onCancel: () => void;
+}) {
+  const online = provider === "gemini";
+  const accept = useRef<HTMLButtonElement>(null);
+  useEffect(() => { accept.current?.focus(); }, []);
+  return (
+    <div className="notice-wrap" onKeyDown={(e) => { if (e.key === "Escape") onCancel(); }}>
+      <div className="notice" role="dialog" aria-labelledby="notice-title">
+        <h3 id="notice-title">{online ? `What ${name} sees` : `${name} runs a model on your own machine`}</h3>
+        <p>{name} picks which sums to run and words the answer. The sums themselves are always done here.</p>
+        <div className="notice-lists">
+          <div>
+            <h4>{online ? "Sent to Google" : "Given to the model"}</h4>
+            <ul>
+              <li>Your question, as you type it</li>
+              <li>Totals by month, shop and category</li>
+              <li>Your largest payments</li>
+              <li>Names of shops and people you paid</li>
+            </ul>
+          </div>
+          <div className="notice-never">
+            <h4>Never {online ? "sent" : "given"}</h4>
+            <ul>
+              <li>Your statement file</li>
+              <li>Account number and balance</li>
+              <li>UPI IDs and reference numbers</li>
+              <li>Bank descriptions</li>
+            </ul>
+          </div>
+        </div>
+        {online && <p>On Google's free plan, Google may use what it receives to improve its products.</p>}
+        <div className="notice-actions">
+          <button type="button" className="button" onClick={onCancel}>Stay private</button>
+          <button type="button" ref={accept} className="button button-primary" onClick={onAccept}>Use {name}</button>
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -146,14 +231,21 @@ export function AskPanel({ dataset, providers, initialQuestion, mode = "spending
 }) {
   const [turns, setTurns] = useState<Turn[]>([]);
   const [draft, setDraft] = useState("");
-  const [provider, setProvider] = useState<string | null>(null);
+  const [choice, setProvider] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [pending, setPending] = useState<string | null>(null);
+  const [accepted, setAccepted] = useState<string[]>([]); // asked again after a reload
   const scroller = useRef<HTMLDivElement>(null);
   const asked = useRef(false);
   const nextId = useRef(1);
+  const tax = mode === "tax";
+  const provider = tax ? null : choice; // tax questions never leave this computer
 
   useEffect(() => {
-    scroller.current?.scrollTo({ top: scroller.current.scrollHeight });
+    // Bring the newest question to the top, so a long answer is read from its start.
+    const box = scroller.current;
+    const latest = box?.querySelector<HTMLElement>(".turn:last-of-type");
+    if (box && latest) box.scrollTo({ top: latest.offsetTop - box.offsetTop - 14 });
   }, [turns]);
 
   async function ask(question: string) {
@@ -181,42 +273,36 @@ export function AskPanel({ dataset, providers, initialQuestion, mode = "spending
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialQuestion, dataset]);
 
-  const current = providers.find((p) => p.id === provider);
-  const tax = mode === "tax";
+  const usable = providers.filter((p) => p.available);
   const suggestions = tax ? (taxReady ? taxSuggestions(jurisdiction) : []) : suggestionsFor(dataset);
+  const next = suggestions.filter((q) => !turns.some((t) => t.question === q)).slice(0, 2);
 
   return (
     <section className="card ask" aria-label="Ask">
       <div className="ask-head">
-        <div className="ask-head-row">
-          <h2 className="card-title" style={{ fontSize: 15 }}>{tax ? "Ask about your taxes" : "Ask about your money"}</h2>
-          {turns.length > 0 && <button type="button" className="button button-ghost" style={{ height: 28, fontSize: 12 }} onClick={() => setTurns([])}>Clear</button>}
-        </div>
-        {providers.length > 0 && (
-          <div style={{ display: "grid", gap: 6 }}>
-            <Segmented role="group" label="Reasoning" value={provider} onChange={setProvider}
-              options={providers.map((p) => ({ value: p.id, label: p.label.split(" · ")[0], disabled: !p.available, title: `${p.label}: ${p.note}` }))} />
-            <span className="provider-note">{current?.note ?? ""}</span>
-          </div>
-        )}
+        <h2 className="ask-title">{tax ? "Ask about your taxes" : "Ask about your money"}</h2>
+        {turns.length > 0 && <button type="button" className="button button-ghost button-small" onClick={() => setTurns([])}>Start over</button>}
       </div>
 
       <div className="conversation" ref={scroller} aria-live="polite">
         {turns.length === 0 ? (
-          <div className="empty">
-            <div className="empty-mark"><Icon.Shield size={26} /></div>
-            <h3>Answers you can check</h3>
+          <div className="ask-start">
             <p>{tax
-              ? taxReady ? "Answers come from the verified computation, with the section of law and the rule pack named." : "Compute your return first; then ask about regimes, forms, deadlines, notices or savings."
-              : "Every figure is computed from your transactions and independently recomputed before you see it."}</p>
-            <div className="suggestions">
-              {suggestions.map((q) => <button key={q} type="button" className="suggestion" onClick={() => void ask(q)}>{q}</button>)}
+              ? taxReady ? "Ask about regimes, forms, deadlines, notices or savings." : "Work out your return first, then ask about it here."
+              : "Ask in your own words, or start with one of these."}</p>
+            <div className="starters">
+              {suggestions.map((q) => <button key={q} type="button" className="starter" onClick={() => void ask(q)}>{q}<Icon.Send size={14} /></button>)}
             </div>
           </div>
-        ) : turns.map((turn) => (
-          <div key={turn.id} style={{ display: "grid", gap: 10 }}>
+        ) : turns.map((turn, i) => (
+          <div key={turn.id} className="turn">
             <div className="question">{turn.question}</div>
-            <AnswerCard turn={turn} />
+            <AnswerCard turn={turn} model={turn.provider === null ? null : providerName(providers, turn.provider)} />
+            {i === turns.length - 1 && turn.answer && next.length > 0 && (
+              <div className="follow-ups">
+                {next.map((q) => <button key={q} type="button" className="suggestion" onClick={() => void ask(q)}>{q}</button>)}
+              </div>
+            )}
           </div>
         ))}
       </div>
@@ -224,18 +310,31 @@ export function AskPanel({ dataset, providers, initialQuestion, mode = "spending
       <form className="composer" onSubmit={(e) => { e.preventDefault(); void ask(draft); }}>
         <div className="composer-box">
           <label htmlFor="question" className="sr-only">Your question</label>
-          <textarea id="question" rows={1} value={draft} maxLength={500} placeholder={tax ? "Ask a tax question…" : "Ask about your spending…"}
+          <textarea id="question" rows={1} value={draft} maxLength={500} placeholder={tax ? "Ask a tax question" : "Where did my money go?"}
             onChange={(e) => setDraft(e.target.value)}
             onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void ask(draft); } }} />
           <button type="submit" className="button button-primary send" disabled={busy || !draft.trim()} aria-label="Ask">
             <Icon.Send size={16} />
           </button>
         </div>
-        <div className="composer-hint">
-          <span>Enter to ask</span>
-          <span>{tax ? "Estimates for review by a CA / CPA; never files or pays" : "Spending analysis only, no financial advice"}</span>
-        </div>
+        {!tax && usable.length > 1 && (
+          <Segmented role="group" label="Who answers" value={provider}
+            onChange={(id) => { if (id === null || accepted.includes(id)) setProvider(id); else setPending(id); }}
+            options={usable.map((p) => ({ value: p.id, label: providerName(providers, p.id), title: p.note }))} />
+        )}
+        <p className={`where${provider === "gemini" ? " where-out" : ""}`}>
+          {provider === "gemini" ? <Icon.Cloud size={14} /> : <Icon.Lock size={13} />}
+          <span>{provider === "gemini"
+            ? <>Google gets totals and shop names, not your statement. <button type="button" className="link-button" onClick={() => setPending("gemini")}>See what is sent</button></>
+            : tax ? "Private. Estimates to review with a CA or CPA; nothing is filed or paid."
+              : "Private. Nothing leaves this computer."}</span>
+        </p>
       </form>
+      {pending && !tax && (
+        <ModelNotice provider={pending} name={providerName(providers, pending)}
+          onAccept={() => { setAccepted((a) => [...a, pending]); setProvider(pending); setPending(null); }}
+          onCancel={() => { setProvider(null); setPending(null); }} />
+      )}
     </section>
   );
 }

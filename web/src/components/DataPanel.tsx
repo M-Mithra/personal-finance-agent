@@ -4,8 +4,6 @@ import { longDate, money } from "../format";
 import type { Dataset, StatementReport } from "../types";
 import { Card, Icon } from "./ui";
 
-const KIND_LABEL = { sample: "Sample", csv: "CSV", statement: "Statement" } as const;
-
 function Receipt({ report }: { report: StatementReport }) {
   const card = report.account_type === "card";
   const passed = report.checks.filter((c) => c.passed).length;
@@ -115,54 +113,37 @@ export function DataPanel({ dataset, onLoaded }: { dataset: Dataset | null; onLo
   const statement = dataset?.statement;
   return (
     <aside className="rail" aria-label="Your data">
-      <Card title="Your data" action={dataset && <span className="chip chip-accent">{KIND_LABEL[dataset.kind]}</span>}>
-        {dataset ? (
-          <>
-            <div className="source-name">{dataset.source}</div>
-            <dl className="facts">
-              <dt>Transactions</dt><dd className="num">{dataset.transactions}</dd>
-              <dt>From</dt><dd>{dataset.date_range ? longDate(dataset.date_range[0]) : "—"}</dd>
-              <dt>To</dt><dd>{dataset.date_range ? longDate(dataset.date_range[1]) : "—"}</dd>
-              <dt>Currency</dt><dd>{dataset.currencies.join(", ") || "—"}</dd>
-              {dataset.rejected_rows > 0 && (<><dt>Skipped rows</dt><dd className="num" style={{ color: "var(--warn-ink)" }}>{dataset.rejected_rows}</dd></>)}
-            </dl>
-          </>
-        ) : (
-          <div className="skeleton" style={{ height: 120 }} />
+      <Card title={dataset && dataset.kind !== "sample" ? "Your file" : "Add your statement"}
+        subtitle={dataset?.kind === "sample" ? "You are looking at made-up sample data" : undefined}>
+        {dataset && dataset.kind !== "sample" && (
+          <div className="file-now">
+            <Icon.File size={20} />
+            <div>
+              <div className="source-name">{dataset.source}</div>
+              <div className="faint">
+                {dataset.transactions} transactions
+                {dataset.date_range && <>, {longDate(dataset.date_range[0])} to {longDate(dataset.date_range[1])}</>}
+              </div>
+              {dataset.rejected_rows > 0 && <div className="tone-warn">{dataset.rejected_rows} rows could not be read and are left out</div>}
+            </div>
+          </div>
         )}
-      </Card>
-
-      {dataset && <PayeeQuestions dataset={dataset} busy={busy} onAnswer={(payee, kind) => void run(() => api.payee(payee, kind))} />}
-
-      {statement && (
-        <Card title="Statement check" subtitle="Every row proven against the printed balances">
-          <Receipt report={statement} />
-          {statement.notes.length > 0 && (
-            <details className="options">
-              <summary>{statement.notes.length} note{statement.notes.length > 1 ? "s" : ""} to review</summary>
-              <ul className="notes">{statement.notes.map((n) => <li key={n}>{n}</li>)}</ul>
-            </details>
-          )}
-        </Card>
-      )}
-
-      <Card title="Load data">
         <div
-          className={`dropzone${over ? " over" : ""}`}
+          className={`dropzone${dataset && dataset.kind !== "sample" ? " dropzone-small" : ""}${over ? " over" : ""}`}
           onDragOver={(e) => { e.preventDefault(); setOver(true); }}
           onDragLeave={() => setOver(false)}
           onDrop={(e) => { e.preventDefault(); setOver(false); upload(e.dataTransfer.files); }}
         >
           <span className="dropzone-icon"><Icon.Upload size={22} /></span>
-          <strong>Drop a CSV or PDF statement</strong>
-          <span style={{ fontSize: 12 }}>PDFs are used only if they reconcile</span>
+          <strong>{dataset && dataset.kind !== "sample" ? "Drop another file to replace it" : "Drop a PDF or CSV here"}</strong>
+          <span className="dropzone-hint">A PDF is used only if its own balances add up</span>
           <button type="button" className="button" disabled={busy} onClick={() => input.current?.click()} style={{ marginTop: 6 }}>
             <Icon.File size={15} />{busy ? "Checking…" : "Choose file"}
           </button>
           <input ref={input} type="file" accept=".csv,.pdf,.txt" hidden onChange={(e) => { upload(e.target.files); e.target.value = ""; }} />
         </div>
         <details className="options">
-          <summary>Statement options ▸</summary>
+          <summary>Wrong dates or currency?</summary>
           <div className="options-grid">
             <label className="field">Currency
               <input className="input" placeholder="auto" maxLength={3} value={options.currency ?? ""}
@@ -186,10 +167,24 @@ export function DataPanel({ dataset, onLoaded }: { dataset: Dataset | null; onLo
         </details>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 12 }}>
           <span className="privacy-line" style={{ marginTop: 0 }}><Icon.Lock size={13} />Stays on this computer</span>
-          <button type="button" className="button button-ghost" disabled={busy} onClick={() => void run(api.useSample)}>Use sample</button>
+          <button type="button" className="button button-ghost button-small" disabled={busy || dataset?.kind === "sample"} onClick={() => void run(api.useSample)}>Try the sample</button>
         </div>
         {failure && <div style={{ marginTop: 12 }}><StatementFailure message={failure.message} report={failure.report} /></div>}
       </Card>
+
+      {dataset && <PayeeQuestions dataset={dataset} busy={busy} onAnswer={(payee, kind) => void run(() => api.payee(payee, kind))} />}
+
+      {statement && (
+        <Card title="Statement check" subtitle="Every row proven against the printed balances">
+          <Receipt report={statement} />
+          {statement.notes.length > 0 && (
+            <details className="options">
+              <summary>{statement.notes.length} note{statement.notes.length > 1 ? "s" : ""} to review</summary>
+              <ul className="notes">{statement.notes.map((n) => <li key={n}>{n}</li>)}</ul>
+            </details>
+          )}
+        </Card>
+      )}
     </aside>
   );
 }

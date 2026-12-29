@@ -255,6 +255,25 @@ def answer(question: str, transactions: Sequence[Transaction], client=None,
     topic = checkup_topic(question)
     if topic is not None:
         return answer_checkup(question, transactions, topic)
+    from .left_out import explain_left_out, left_out_note
+
+    explained = explain_left_out(question, transactions)
+    if explained is not None:
+        return explained
+    from .by_amount import answer_by_amount
+
+    listed = answer_by_amount(question, transactions)
+    if listed is not None:
+        return listed
+    state = _spending_answer(question, transactions, client, config)
+    note = left_out_note(state, transactions)
+    if note:
+        state.response += f"\n\n{note}"
+    return state
+
+
+def _spending_answer(question: str, transactions: Sequence[Transaction], client,
+                     config: AppConfig | None) -> AgentState:
     if client is None:
         from .runtime.agent import run
 
@@ -379,8 +398,8 @@ def _notice(report: DataReport, args: argparse.Namespace) -> None:
         print(f"Skipped {skipped} unusable row(s); run `check --csv {report.path}` for details.",
               file=sys.stderr)
     if getattr(args, "provider", None) == "gemini":
-        print("Note: with --provider gemini, summaries of your transactions (totals, categories, "
-              "merchants) are sent to Google's Gemini API.", file=sys.stderr)
+        print("Note: with --provider gemini, your question, totals, categories and the names of shops "
+              "or people you paid are sent to Google's Gemini API. Bank descriptions are not.", file=sys.stderr)
 
 
 def _tax_context(args: argparse.Namespace):

@@ -132,7 +132,7 @@ def _providers(config: AppConfig) -> list[dict[str, object]]:
     except ImportError:
         genai_installed = False
     gemini_ok = genai_installed and bool(os.environ.get("GEMINI_API_KEY"))
-    gemini_note = ("sends transaction summaries to Google" if gemini_ok else
+    gemini_note = ("sends your question, totals, categories and payee names to Google" if gemini_ok else
                    "needs GEMINI_API_KEY" if genai_installed else "needs the 'gemini' extra")
     return [
         {"id": None, "label": "Deterministic", "available": True,

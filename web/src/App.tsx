@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type CSSProperties } from "react";
 import { ApiError, api } from "./api";
 import { AskPanel } from "./components/AskPanel";
 import { DataPanel } from "./components/DataPanel";
@@ -51,7 +51,42 @@ function ThemeToggle() {
   );
 }
 
+const ASK_MIN = 340;
+const askMax = () => Math.max(ASK_MIN, Math.min(820, window.innerWidth - 660));
+
+/** Width of the chat, set by dragging its left edge (or with the arrow keys) and remembered. */
+function useAskWidth() {
+  const [width, setWidth] = useState<number | null>(() => {
+    try { return Number(localStorage.getItem("pfa-ask-width")) || null; } catch { return null; }
+  });
+  const change = useCallback((next: number | null) => {
+    const value = next === null ? null : Math.round(Math.min(Math.max(next, ASK_MIN), askMax()));
+    setWidth(value);
+    try {
+      if (value === null) localStorage.removeItem("pfa-ask-width");
+      else localStorage.setItem("pfa-ask-width", String(value));
+    } catch { /* storage unavailable */ }
+  }, []);
+  return [width, change] as const;
+}
+
+function AskResizer({ onWidth }: { onWidth: (width: number | null) => void }) {
+  const current = (el: HTMLElement) => el.parentElement!.getBoundingClientRect();
+  return (
+    <div className="ask-resizer" role="separator" aria-orientation="vertical" aria-label="Chat width" tabIndex={0}
+      title="Drag to resize the chat. Double-click to reset."
+      onPointerDown={(e) => { e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId); }}
+      onPointerMove={(e) => { if (e.currentTarget.hasPointerCapture(e.pointerId)) onWidth(current(e.currentTarget).right - e.clientX); }}
+      onDoubleClick={() => onWidth(null)}
+      onKeyDown={(e) => {
+        const step = e.key === "ArrowLeft" ? 32 : e.key === "ArrowRight" ? -32 : 0;
+        if (step) { e.preventDefault(); onWidth(current(e.currentTarget).width + step); }
+      }} />
+  );
+}
+
 export function App() {
+  const [askWidth, setAskWidth] = useAskWidth();
   const params = new URLSearchParams(window.location.search);
   const [health, setHealth] = useState<Health | null>(null);
   const [dataset, setDataset] = useState<Dataset | null>(null);
@@ -169,7 +204,7 @@ export function App() {
           <span className="brand-mark"><Icon.Shield size={18} /></span>
           <div>
             <div className="brand-name">Personal Finance Agent</div>
-            <div className="brand-tag">Answers you can verify · runs on your computer</div>
+            <div className="brand-tag">Runs on your computer</div>
           </div>
         </div>
         <Segmented label="View" value={view} onChange={setView}
@@ -184,7 +219,7 @@ export function App() {
           <div className="alert alert-bad" role="alert"><div className="alert-title"><Icon.Alert size={16} />Can't load</div><p>{fatal}</p></div>
         </main>
       ) : (
-        <main className="layout">
+        <main className="layout" style={askWidth ? { "--ask-width": `${askWidth}px` } as CSSProperties : undefined}>
           {view === "tax" ? (
             taxInputs ? (
               <TaxInputsPanel packs={packs} dataset={dataset} inputs={taxInputs} busy={taxBusy} error={taxError}
@@ -210,6 +245,7 @@ export function App() {
             </section>
           )}
           <div className="ask-column">
+            <AskResizer onWidth={setAskWidth} />
             <AskPanel dataset={dataset} providers={health?.providers ?? []} initialQuestion={params.get("q")}
               mode={view} taxReady={Boolean(taxResult)} jurisdiction={taxResult?.report.pack.jurisdiction ?? null} />
           </div>

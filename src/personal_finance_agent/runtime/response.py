@@ -8,6 +8,8 @@ a verified analytical result, or is one of the few figures derived from them in
 
 from __future__ import annotations
 
+import re
+
 from decimal import Decimal
 
 from ..models import (
@@ -216,6 +218,11 @@ def _describe_named_merchant(result: MerchantAnalysis, subject: str, label: str)
     return text
 
 
+def _is_bank_reference(description: str) -> bool:
+    """A narration such as "UPI/DR/1234567890/SHOP", which tells a reader nothing more."""
+    return re.search(r"\d{6,}", description) is not None or description.count("/") >= 2
+
+
 def _describe_noteworthy(state: AgentState, result: NoteworthyAnalysis) -> str:
     label = _period_label(result.period)
     if result.status is ResultStatus.EMPTY:
@@ -225,9 +232,9 @@ def _describe_noteworthy(state: AgentState, result: NoteworthyAnalysis) -> str:
     parts = [f"Spending for {label} totalled {total}. {heading}"]
     for entry in result.largest:
         merchant = entry.merchant or "unknown merchant"
+        detail = "" if entry.merchant and _is_bank_reference(entry.description) else f" ({entry.description})"
         parts.append(
-            f"  {entry.rank}. {_format_amount(entry.amount, result.currency)} "
-            f"at {merchant} ({entry.description})"
+            f"  {entry.rank}. {_format_amount(entry.amount, result.currency)} at {merchant}{detail}"
         )
     if state.limit is not None and len(result.largest) < state.limit:
         parts.append(f"That is every expense recorded for {label}.")

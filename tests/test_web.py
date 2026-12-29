@@ -71,6 +71,15 @@ class TestReadEndpoints(ServerTestCase):
         self.assertEqual(body["months"], ["2025-08", "2025-09"])
         self.assertEqual(body["monthly_spending"][0], {"month": "2025-08", "total": "3459.67", "currency": "USD"})
 
+    def test_overview_days_add_up_to_the_total(self) -> None:
+        from decimal import Decimal
+
+        _, body = self.request("GET", "/api/overview?month=2025-09")
+        self.assertEqual([d["day"] for d in body["days"]], list(range(1, 31)))
+        self.assertEqual(sum(Decimal(d["total"]) for d in body["days"]), Decimal(body["summary"]["total"]))
+        self.assertEqual(sum(d["count"] for d in body["days"]), body["summary"]["count"])
+        self.assertEqual(body["transfers"], {"count": 1, "total": "200.00"})
+
     def test_overview_is_verified_and_matches_tools(self) -> None:
         status, body = self.request("GET", "/api/overview?month=2025-09")
         self.assertEqual(status, 200)
