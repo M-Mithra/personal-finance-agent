@@ -357,6 +357,9 @@ def parse_lines(lines: list[Line]) -> ParsedStatement:
             years = [int(m.group()) for m in _YEAR.finditer(stripped)]
             if years:
                 statement.year_hint = min(years)
+        # A payment row may name a card ("Credit card bill payment") on any bank
+        # statement, so only the text around the rows says what the account is.
+        type_so_far = statement.account_type
         if _CARD_HINTS.search(_ANY_CARD.sub("", stripped)):
             statement.account_type = "card"
         currency = _CURRENCY_LINE.search(stripped)
@@ -438,6 +441,7 @@ def parse_lines(lines: list[Line]) -> ParsedStatement:
             pending_description = ""
             row = RawRow(line.page, line.number, token, description, amounts, None, statement.columns)
             statement.rows.append(row)
+            statement.account_type = type_so_far
             if statement.currency is None:
                 symbol = next((s for s in _SYMBOL_CURRENCY if s in text), None)
                 if symbol:
@@ -448,6 +452,7 @@ def parse_lines(lines: list[Line]) -> ParsedStatement:
         if (last_row is not None and not amounts and dated is None
                 and last_row_position == (line.page, line.number - 1)
                 and len(stripped) <= 80):
+            statement.account_type = type_so_far
             if _starts_next_row(last_row, stripped, following.text if following else None):
                 pending_description = stripped
                 last_row = None
@@ -460,6 +465,7 @@ def parse_lines(lines: list[Line]) -> ParsedStatement:
                 and _RAIL_START.match(stripped) and _starts_next_row(
                     RawRow(0, 0, statement.rows[-1].date, stripped, [], None), stripped, following.text)):
             pending_description = stripped
+            statement.account_type = type_so_far
         last_row = None
 
     if statement.currency is None and len(currency_cells) == 1:

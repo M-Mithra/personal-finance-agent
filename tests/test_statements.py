@@ -429,6 +429,57 @@ class TestBankStyleLayouts(unittest.TestCase):
             with self.subTest(text):
                 self.assertEqual(parse_lines([Line(1, 1, text)]).account_type, kind)
 
+    BILL_ROWS = [
+        (dt.date(2026, 11, 2), "Salary", Decimal("52340.00"), "in"),
+        (dt.date(2026, 11, 9), "Credit card bill payment", Decimal("7315.40"), "out"),
+        (dt.date(2026, 11, 14), "Corner Grocer", Decimal("845.25"), "out"),
+        (dt.date(2026, 11, 21), "Debit card payment Shoe Shop", Decimal("1930.00"), "out"),
+    ]
+
+    def test_paying_a_card_bill_does_not_make_a_card_statement(self) -> None:
+        for layout in LAYOUTS:
+            with self.subTest(layout=layout):
+                result = import_lines(lines_of(statement_pages(rows=self.BILL_ROWS, layout=layout)))
+                self.assertEqual(result.reconciliation.status, ReconciliationStatus.RECONCILED, failures(result))
+                self.assertEqual(result.reconciliation.account_type, "bank")
+                self.assertEqual([r["direction"] for r in result.rows], ["income", "transfer", "expense", "expense"])
+
+    def test_a_wrapped_card_bill_row_does_not_make_a_card_statement(self) -> None:
+        statement = parse_lines([Line(1, 1, "09 Nov 2026 Bill payment 7,315.40"), Line(1, 2, "Credit card ending 0000")])
+        self.assertEqual(statement.account_type, "bank")
+        self.assertIn("Credit card", statement.rows[0].description)
+
+    def test_balances_overrule_a_banks_card_advert(self) -> None:
+        pages = statement_pages(rows=self.BILL_ROWS)
+        pages[-1].append("Apply for our new credit card today")
+        result = import_lines(lines_of(pages))
+        self.assertEqual(result.reconciliation.status, ReconciliationStatus.RECONCILED, failures(result))
+        self.assertEqual(result.reconciliation.account_type, "bank")
+        self.assertFalse(import_lines(lines_of(pages), account_type="card").reconciliation.ok)
+
+    def test_an_incomplete_statement_never_passes_as_the_other_kind(self) -> None:
+        for kind, rows in (("card", card_flows(SAMPLE)[:12]), ("bank", self.BILL_ROWS)):
+            for layout in LAYOUTS:
+                pages = statement_pages(rows=rows, layout=layout, account_type=kind, include_totals=False)
+                pages[-1].append("Apply for our new credit card today")
+                first = next(i for i, line in enumerate(pages[0]) if line.startswith("Date")) + 1
+                for index in range(first, first + len(rows)):
+                    with self.subTest(kind=kind, layout=layout, missing=index):
+                        page = pages[0][:index] + pages[0][index + 1:]
+                        self.assertFalse(import_lines(lines_of([page])).reconciliation.ok)
+
+    def test_card_bills_are_transfers_but_card_purchases_are_not(self) -> None:
+        for text, moved in (("Credit card bill payment", True), ("CREDIT CARD PAYMENT", True), ("CC bill pymt", True),
+                            ("Payment to Example credit card", True), ("Card payment", True), ("Creditcard autopay", True),
+                            ("EXAMPLE CARD AUTOPAY", True), ("Debit card autopay Gym", False),
+                            ("Debit card payment Shoe Shop", False), ("Card payment to Shoe Shop", False),
+                            ("Credit card annual fee", False), ("Credit card payment fee", False),
+                            ("Gift card", False)):
+            with self.subTest(text):
+                rows = [(dt.date(2026, 11, 2), text, Decimal("73.15"), "out")]
+                result = import_lines(lines_of(statement_pages(rows=rows)))
+                self.assertEqual(result.rows[0]["direction"], "transfer" if moved else "expense")
+
     def test_two_currencies_are_not_guessed(self) -> None:
         page = [line.replace("SAVINGS ACCOUNT        INR", "SAVINGS  USD   INR") for line in self.SAVINGS]
         with self.assertRaisesRegex(StatementError, "currency"):
