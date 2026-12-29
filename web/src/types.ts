@@ -69,6 +69,14 @@ export interface Dataset {
   questions_for_user: PayeeQuestion[];
 }
 
+export interface Day {
+  day: number;
+  total: string;
+  count: number;
+  /** `moved` payments went to the user's own account and are not in `total`. */
+  payments?: { id: string; amount: string; merchant: string | null; description: string; category: string | null; moved: boolean }[];
+}
+
 export interface Overview {
   month: string;
   currency: string;
@@ -93,7 +101,7 @@ export interface Overview {
     items: { id: string; amount: string; merchant: string | null; description: string; category: string | null; date: string }[];
   };
   income: string;
-  days?: { day: number; total: string; count: number }[];
+  days?: Day[];
   transfers?: { count: number; total: string };
 }
 

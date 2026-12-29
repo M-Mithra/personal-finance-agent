@@ -80,6 +80,19 @@ class TestReadEndpoints(ServerTestCase):
         self.assertEqual(sum(d["count"] for d in body["days"]), body["summary"]["count"])
         self.assertEqual(body["transfers"], {"count": 1, "total": "200.00"})
 
+    def test_overview_lists_the_payments_of_each_day(self) -> None:
+        from decimal import Decimal
+
+        _, body = self.request("GET", "/api/overview?month=2025-09")
+        for day in body["days"]:
+            counted = [p for p in day["payments"] if not p["moved"]]
+            self.assertEqual(sum((Decimal(p["amount"]) for p in counted), Decimal("0")), Decimal(day["total"]))
+            self.assertEqual(len(counted), day["count"])
+        first = body["days"][0]["payments"]
+        self.assertEqual((first[0]["merchant"], first[0]["amount"]), ("Metro Apartments", "1450.00"))
+        moved = [p for day in body["days"] for p in day["payments"] if p["moved"]]
+        self.assertEqual([p["amount"] for p in moved], ["200.00"])  # listed, never counted
+
     def test_overview_is_verified_and_matches_tools(self) -> None:
         status, body = self.request("GET", "/api/overview?month=2025-09")
         self.assertEqual(status, 200)

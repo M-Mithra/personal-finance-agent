@@ -77,15 +77,28 @@ def _own_payees(report) -> list[str]:
 
 
 def _days(in_month: Sequence[Transaction], period: Period, total: Decimal) -> list[dict[str, object]]:
-    """Spending for every day of the month; empty unless it adds up to the verified total."""
-    spent: dict[int, list[Decimal]] = {day: [] for day in range(1, period.end.day + 1)}
+    """Spending and payments for every day; empty unless they add up to the verified total.
+
+    Moves between the user's own accounts are listed too, marked ``moved``, but never counted.
+    """
+    spent: dict[int, list[Transaction]] = {day: [] for day in range(1, period.end.day + 1)}
+    moved: dict[int, list[Transaction]] = {day: [] for day in spent}
     for t in in_month:
         if t.direction is Direction.EXPENSE:
-            spent[t.date.day].append(t.amount)
-    if sum((amount for amounts in spent.values() for amount in amounts), Decimal("0")) != total:
+            spent[t.date.day].append(t)
+        elif t.direction is Direction.TRANSFER:
+            moved[t.date.day].append(t)
+    if sum((t.amount for payments in spent.values() for t in payments), Decimal("0")) != total:
         return []
-    return [{"day": day, "total": _money(sum(amounts, Decimal("0"))), "count": len(amounts)}
-            for day, amounts in spent.items()]
+
+    def rows(payments: list[Transaction], is_move: bool) -> list[dict[str, object]]:
+        return [{"id": t.transaction_id, "amount": _money(t.amount), "merchant": t.merchant,
+                 "description": t.description, "category": t.category, "moved": is_move}
+                for t in sorted(payments, key=lambda t: (-t.amount, t.transaction_id))]
+
+    return [{"day": day, "total": _money(sum((t.amount for t in payments), Decimal("0"))), "count": len(payments),
+             "payments": rows(payments, False) + rows(moved[day], True)}
+            for day, payments in spent.items()]
 
 
 def month_overview(transactions: Sequence[Transaction], month: str) -> dict[str, object]:

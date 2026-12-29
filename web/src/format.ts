@@ -30,13 +30,6 @@ export function monthName(month: string): string {
   return MONTHS_LONG[Number(month.split("-")[1]) - 1];
 }
 
-export function compactMoney(value: number, currency?: string | null): string {
-  const symbol = currencySymbol(currency);
-  if (Math.abs(value) >= 1_000_000) return `${symbol}${(value / 1_000_000).toFixed(1).replace(/\.0$/, "")}M`;
-  if (Math.abs(value) >= 10_000) return `${symbol}${Math.round(value / 1000)}K`;
-  return `${symbol}${value.toLocaleString("en-US", { maximumFractionDigits: 0 })}`;
-}
-
 export function currencySymbol(currency?: string | null): string {
   switch (currency) {
     case "USD": return "$";
@@ -52,10 +45,6 @@ export function currencySymbol(currency?: string | null): string {
 export function monthLabel(month: string, long = false): string {
   const [year, number] = month.split("-").map(Number);
   return `${(long ? MONTHS_LONG : MONTHS)[number - 1]} ${year}`;
-}
-
-export function shortMonth(month: string): string {
-  return MONTHS[Number(month.split("-")[1]) - 1];
 }
 
 export function longDate(iso: string): string {
@@ -127,18 +116,6 @@ export function answerLines(text: string, rows: Row[], currency: string | null):
     return !drop;
   }).join(" ")).filter(Boolean);
   return kept.length ? { lines: kept, listed } : { lines, listed: false };
-}
-
-/** Round axis ticks: 0, step, 2*step... covering max, using 1/2/2.5/5 x 10^n steps. */
-export function niceTicks(max: number, count = 4): number[] {
-  if (max <= 0) return [0];
-  const raw = max / count;
-  const magnitude = 10 ** Math.floor(Math.log10(raw));
-  const step = [1, 2, 2.5, 5, 10].map((m) => m * magnitude).find((s) => s >= raw) ?? raw;
-  const ticks: number[] = [];
-  for (let value = 0; value <= max + step * 0.001; value += step) ticks.push(value);
-  if (ticks[ticks.length - 1] < max) ticks.push(ticks[ticks.length - 1] + step);
-  return ticks;
 }
 
 /** Tax figures: whole amounts stay whole (tax is rounded by law), INR uses lakh grouping. */
