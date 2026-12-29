@@ -62,6 +62,12 @@ export const api = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ payee, kind }),
     }),
+  group: (payee: string, group: string | null) =>
+    request<Dataset>("/api/categories", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ payee, group }),
+    }),
   ask: (question: string, provider: string | null, previous: string | null = null) =>
     request<Answer>("/api/ask", {
       method: "POST",

@@ -214,7 +214,7 @@ _LISTING_INTENTS = (
 
 _CATEGORY_WORDS = (
     "dining", "housing", "travel", "groceries", "transport", "utilities",
-    "entertainment", "shopping", "health", "subscriptions",
+    "entertainment", "shopping", "health", "subscriptions", "education", "insurance",
 )
 _CATEGORY_ALIASES: dict[str, str] = {
     **CATEGORY_SYNONYMS,

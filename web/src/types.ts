@@ -68,6 +68,9 @@ export interface Dataset {
   own_payees: string[];
   questions_for_user: PayeeQuestion[];
   notices?: Notice[];
+  /** Groups to choose from when the tool sorts this file; empty when it has its own categories. */
+  groups?: string[];
+  sorted_by_user?: string[];
 }
 
 export interface Notice { kind: string; title: string; detail: string; question: string | null }
@@ -98,7 +101,8 @@ export interface Overview {
     items: { name: string; total: string; count: number; share: string | null }[];
     uncategorized: string;
   };
-  merchants: { trust: Trust; items: { name: string; total: string; count: number }[] };
+  merchants: { trust: Trust; items: { name: string; total: string; count: number; category?: string | null }[] };
+  unsorted?: { name: string; total: string; count: number }[];
   largest: {
     trust: Trust;
     items: { id: string; amount: string; merchant: string | null; description: string; category: string | null; date: string }[];

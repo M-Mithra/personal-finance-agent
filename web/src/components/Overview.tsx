@@ -177,13 +177,16 @@ function isOnlyIn(data: OverviewData): boolean {
   return data.summary.count === 0 && (data.received?.count ?? 0) > 0;
 }
 
-function People({ items, currency, lit }: { items: OverviewData["merchants"]["items"]; currency?: string | null; lit?: Set<string> }) {
+function People({ items, currency, lit, groups = [], mine, onGroup }: {
+  items: OverviewData["merchants"]["items"]; currency?: string | null; lit?: Set<string>; groups?: string[]; mine?: string[]; onGroup?: Sort;
+}) {
   return (
     <ol className="rank-list">
       {items.map((m, i) => (
         <li key={m.name} className={lit?.has(m.name) ? "lit" : undefined}>
           <span className="rank">{i + 1}</span>
-          <span className="rank-name" title={m.name}>{m.name}<span className="faint"> · {m.count}</span></span>
+          <span className="rank-name" title={m.name}>{m.name}<span className="faint"> · {m.count}</span>
+            {onGroup && m.category && groups.length > 0 && <GroupPick payee={m.name} group={m.category} groups={groups} mine={mine?.includes(m.name)} onGroup={onGroup} />}</span>
           <span className="num">{money(m.total, currency)}</span>
         </li>
       ))}
@@ -206,6 +209,55 @@ function Payments({ items, currency, who, lit }: { items: OverviewData["largest"
   );
 }
 
+type Sort = (payee: string, group: string | null) => Promise<void>;
+
+/** The group of a payee, which the user can set or change. */
+function GroupPick({ payee, group, groups, mine = false, onGroup }: { payee: string; group?: string | null; groups: string[]; mine?: boolean; onGroup: Sort }) {
+  const [state, setState] = useState<"idle" | "busy" | "failed">("idle");
+  async function choose(value: string) {
+    setState("busy");
+    try {
+      await onGroup(payee, value === "auto" ? null : value);
+      setState("idle");
+    } catch {
+      setState("failed");
+    }
+  }
+  return (
+    <span className="group-pick">
+      <select value={group ?? ""} disabled={state === "busy"} aria-label={`Group for ${payee}`} onChange={(e) => void choose(e.target.value)}>
+        {!group && <option value="" disabled>Choose a group</option>}
+        {groups.map((g) => <option key={g}>{g}</option>)}
+        {mine && <option value="auto">Undo my choice</option>}
+      </select>
+      {state === "failed" && <span className="tone-warn" role="alert">Couldn't save</span>}
+    </span>
+  );
+}
+
+/** Payees the rules don't know: the user sorts them, the tool never guesses. */
+function Unsorted({ items, groups, currency, onGroup }: {
+  items: { name: string; total: string; count: number }[]; groups: string[]; currency?: string | null; onGroup: Sort;
+}) {
+  const [all, setAll] = useState(false);
+  const more = items.length - 4;
+  return (
+    <div className="unsorted">
+      <h3>Not sorted yet</h3>
+      <p className="card-sub">I don't know these. Choose a group once and it applies to every payment to that name.</p>
+      <ul>
+        {(all ? items : items.slice(0, 4)).map((m) => (
+          <li key={m.name}>
+            <span className="desc" title={m.name}>{m.name}<span className="sub">{money(m.total, currency)}{m.count > 1 ? ` in ${m.count} payments` : ""}</span></span>
+            <GroupPick payee={m.name} groups={groups} onGroup={onGroup} />
+          </li>
+        ))}
+      </ul>
+      {more > 0 && !all && <button type="button" className="link-button notices-more" onClick={() => setAll(true)}>Show {more} more</button>}
+    </div>
+  );
+}
+
 /** One line for the whole page; a card speaks up only if its own check did not pass. */
 function Checked({ data }: { data: OverviewData }) {
   const all = [data.summary, data.categories, data.merchants, data.largest].every((part) => part.trust === "verified")
@@ -218,20 +270,23 @@ function Doubt({ trust }: { trust?: Trust }) {
   return trust && trust !== "verified" ? <TrustChip trust={trust} /> : null;
 }
 
-export function Overview({ dataset, month, data, loading, onMonth, onAsk }: {
+export function Overview({ dataset, month, data, loading, onMonth, onAsk, onGroup }: {
   dataset: Dataset;
   month: string;
   data: OverviewData | null;
   loading: boolean;
   onMonth: (month: string) => void;
   onAsk: (question: string) => void;
+  onGroup: Sort;
 }) {
   const [categoryTable, setCategoryTable] = useState(false);
   const currency = data?.currency ?? dataset.currency;
   const [chosen, setChosen] = useState<{ month: string; day: number } | null>(null);
   const day = chosen?.month === month ? data?.days?.find((d) => d.day === chosen.day) ?? null : null;
   const paid = new Set(day?.payments?.filter((p) => !p.moved).flatMap((p) => [p.id, p.merchant ?? p.description]));
-  const named = !data || data.categories.items.length > 0;
+  const groups = dataset.groups ?? [];
+  const unsorted = groups.length > 0 ? data?.unsorted ?? [] : [];
+  const named = !data || data.categories.items.length > 0 || unsorted.length > 0;
   const spent = !data || data.summary.count > 0;
   const payerList = data?.received?.payers ?? [];
 
@@ -247,7 +302,7 @@ export function Overview({ dataset, month, data, loading, onMonth, onAsk }: {
       {spent && <><div className={named ? "grid-2" : undefined}>
         {named && <Card title="Where it went"
           action={<span style={{ display: "flex", gap: 6, alignItems: "center" }}>
-            <Doubt trust={data?.categories.trust} /><ViewToggle table={categoryTable} onChange={setCategoryTable} />
+            <Doubt trust={data?.categories.trust} />{data && data.categories.items.length > 0 && <ViewToggle table={categoryTable} onChange={setCategoryTable} />}
           </span>}>
           {!data ? <div className="skeleton" style={{ height: 180 }} /> : categoryTable ? (
             <table className="table">
@@ -260,14 +315,15 @@ export function Overview({ dataset, month, data, loading, onMonth, onAsk }: {
             <HBars label="Spending by category" currency={currency}
               items={data.categories.items.map((c) => ({ name: c.name, total: c.total, detail: `${c.share}% · ${c.count} transaction${c.count === 1 ? "" : "s"}` }))} />
           )}
-          {data && data.categories.items.length > 0 && Number(data.categories.uncategorized) > 0 && (
+          {data && unsorted.length > 0 && <Unsorted key={month} items={unsorted} groups={groups} currency={currency} onGroup={onGroup} />}
+          {data && groups.length === 0 && data.categories.items.length > 0 && Number(data.categories.uncategorized) > 0 && (
             <p className="card-sub" style={{ marginTop: 10 }}>{money(data.categories.uncategorized, currency)} has no category.</p>
           )}
         </Card>}
 
         <Card title="Who you paid" action={<Doubt trust={data?.merchants.trust} />}>
           {!data ? <div className="skeleton" style={{ height: 180 }} /> : (
-            <People items={data.merchants.items} currency={currency} lit={paid} />
+            <People items={data.merchants.items} currency={currency} lit={paid} groups={dataset.groups} mine={dataset.sorted_by_user} onGroup={onGroup} />
           )}
         </Card>
       </div>

@@ -65,9 +65,9 @@ def payee_key(name: str) -> str:
     return re.sub(r"[\W_]+", "", name.casefold())
 
 
-def _file() -> Path:
+def _file(name: str = "payees.json") -> Path:
     home = os.environ.get("PERSONAL_FINANCE_AGENT_HOME")
-    return (Path(home).expanduser() if home else Path.home() / ".personal-finance-agent") / "payees.json"
+    return (Path(home).expanduser() if home else Path.home() / ".personal-finance-agent") / name
 
 
 def load_answers() -> dict[str, dict[str, str]]:
@@ -86,14 +86,18 @@ def load_answers() -> dict[str, dict[str, str]]:
     return payees
 
 
-def _save(answers: dict[str, dict[str, str]]) -> None:
-    path = _file()
+def write_private(path: Path, data: dict[str, object]) -> None:
+    """Replace a small JSON file that only the user can read."""
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     temp = path.with_suffix(".tmp")
     descriptor = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
-        json.dump({"version": 1, "payees": answers}, handle, indent=2, ensure_ascii=False)
+        json.dump(data, handle, indent=2, ensure_ascii=False)
     temp.replace(path)
+
+
+def _save(answers: dict[str, dict[str, str]]) -> None:
+    write_private(_file(), {"version": 1, "payees": answers})
 
 
 def remember(name: str, kind: str) -> None:
