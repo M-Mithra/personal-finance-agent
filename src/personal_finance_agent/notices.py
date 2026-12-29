@@ -11,7 +11,6 @@ and nothing is said when nothing stands out.
 from __future__ import annotations
 
 import datetime as _dt
-import re
 import statistics
 from collections import defaultdict
 from collections.abc import Sequence
@@ -21,6 +20,7 @@ from .checkup import Checkup, build_checkup, verify_checkup
 from .left_out import _day
 from .models import Direction, Transaction
 from .own_accounts import payee_key, payee_name
+from .sorting import FEES_RE
 
 __all__ = ["find_notices"]
 
@@ -29,9 +29,6 @@ UNUSUAL_TIMES = 3               # times the payee's usual amount
 UNUSUAL_SHARE = Decimal("0.03")  # and at least this share of that month's spending
 CHANGE = Decimal("0.20")        # month to month
 OVERSPENT = Decimal("0.02")     # of the month's income
-_BANK_CHARGE_RE = re.compile(
-    r"\b(?:bank charges?|(?:sms|service|annual|late(?: payment)?|overdraft|atm|minimum balance|min bal|maintenance|"
-    r"non[- ]maintenance|foreign transaction|cash advance|finance|overlimit|processing) (?:fees?|charges?|chgs?|chrgs?))\b", re.I)
 
 
 def _name(month: str) -> str:
@@ -133,7 +130,7 @@ def _change(checkup: Checkup, spent: Sequence[Transaction], money) -> list:
 
 
 def _charges(spent: Sequence[Transaction], money) -> list:
-    charges = [t for t in spent if _BANK_CHARGE_RE.search(t.description)]
+    charges = [t for t in spent if FEES_RE.search(t.description)]
     if not charges:
         return []
     total = sum((t.amount for t in charges), Decimal("0"))

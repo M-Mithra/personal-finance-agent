@@ -39,6 +39,7 @@ from .normalization import normalize_records
 from .observability import configure_logging
 from .own_accounts import (OWN, SPENDING, PayeeFileError, Question, apply_answers, forget, load_answers,
                            payee_key, payee_name, questions, remember)
+from .sorting import load_groups, sort_transactions
 from .runtime.state import AgentState, ResponseStatus
 from .synthetic import SYNTHETIC_CSV_PATH
 from .validation import RejectedRecord, validate_records
@@ -71,6 +72,8 @@ class DataReport:
     statement: dict[str, object] | None = None  # reconciliation report for PDF/text statements
     own_transfers: int = 0                 # rows the user's saved answers turned into transfers
     questions: tuple[Question, ...] = ()   # large payments only the user can explain
+    sorts: bool = False                    # the file has no categories, so the tool sorts it
+    sorted_by_user: tuple[str, ...] = ()   # payees in this file whose group the user chose
     as_loaded: tuple[Transaction, ...] | None = None  # before saved answers, so one can be undone
 
     @property
@@ -154,12 +157,15 @@ def with_answers(report: DataReport) -> DataReport:
     if report.is_sample:
         return report
     try:
-        answers = load_answers()
+        answers, groups = load_answers(), load_groups()
     except PayeeFileError as exc:
         raise CLIError(str(exc)) from exc
     original = report.transactions if report.as_loaded is None else report.as_loaded
     transactions, changed = apply_answers(original, answers)
-    return replace(report, transactions=transactions, as_loaded=original, own_transfers=changed,
+    transactions, sorts = sort_transactions(transactions, groups)
+    return replace(report, transactions=transactions, as_loaded=original, own_transfers=changed, sorts=sorts,
+                   sorted_by_user=tuple(sorted({payee_name(t) for t in transactions if payee_key(payee_name(t)) in groups}))
+                   if sorts else (),
                    questions=questions(transactions, answers))
 
 

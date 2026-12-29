@@ -13,7 +13,8 @@ from decimal import Decimal
 from ..models import Direction, Period, Transaction
 from ..money_in import payers
 from ..notices import find_notices
-from ..own_accounts import payee_name
+from ..own_accounts import payee_key, payee_name
+from ..sorting import GROUPS
 from ..runtime.checks import verify_for
 from ..runtime.tools import execute_tool
 
@@ -68,6 +69,8 @@ def dataset_summary(report, source_name: str) -> dict[str, object]:
         "questions_for_user": [q.to_dict() for q in report.questions],
         "own_payees": _own_payees(report),
         "notices": find_notices(transactions),
+        "sorted_by_user": list(report.sorted_by_user),
+        "groups": list(GROUPS) if report.sorts else [],  # to choose from; empty when the file has its own
     }
 
 
@@ -133,6 +136,8 @@ def month_overview(transactions: Sequence[Transaction], month: str) -> dict[str,
     total = summary.total
     in_month = [t for t in transactions if period.contains(t.date) and t.currency == currency]
     transfers = [t.amount for t in in_month if t.direction is Direction.TRANSFER]
+    spent = [t for t in in_month if t.direction is Direction.EXPENSE]
+    group_of = {payee_key(payee_name(t)): t.category for t in spent}
     received = [t for t in in_month if t.direction is Direction.INCOME]
     return {
         "month": period.label,
@@ -154,10 +159,13 @@ def month_overview(transactions: Sequence[Transaction], month: str) -> dict[str,
         "merchants": {
             "trust": merchant_trust,
             "items": [
-                {"name": entry.merchant, "total": _money(entry.total), "count": entry.transaction_count}
+                {"name": entry.merchant, "total": _money(entry.total), "count": entry.transaction_count,
+                 "category": group_of.get(payee_key(entry.merchant or ""))}
                 for entry in merchants.merchants[:8]
             ],
         },
+        "unsorted": [{"name": name, "total": _money(amount), "count": count}
+                     for name, amount, count in payers([t for t in spent if t.category is None])],
         "largest": {
             "trust": largest_trust,
             "items": [

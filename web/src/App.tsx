@@ -304,6 +304,7 @@ export function App() {
           ) : dataset && month ? (
             <Overview dataset={dataset} month={month} data={overview?.month === month ? overview : null}
               loading={loading} onMonth={setMonth}
+              onGroup={async (payee, group) => adopt(await api.group(payee, group))}
               onAsk={(question) => { setRequest((r) => ({ id: (r?.id ?? 0) + 1, question })); if (window.matchMedia(NARROW).matches) sheet.show(); }} />
           ) : (
             <section className="board">

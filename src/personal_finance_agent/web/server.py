@@ -18,6 +18,7 @@ API (JSON):
     POST /api/dataset/upload         body = file bytes; X-Filename header;
                                      optional ?currency=&date_order=&year=&account_type=
     GET  /api/overview?month=YYYY-MM verified month overview
+    POST /api/categories             {"payee": "...", "group": "Dining"|null}
     POST /api/ask                    {"question": "...", "provider": null|"ollama"|"gemini",
                                       "previous": the question before it, for follow-ups}
                                      (tax questions use the last tax inputs)
@@ -64,8 +65,9 @@ from ..cli import (
 )
 from ..config import AppConfig
 from ..follow_up import complete_question
-from ..own_accounts import OWN, SPENDING, forget, payee_key, payee_name, remember
+from ..own_accounts import OWN, SPENDING, PayeeFileError, forget, payee_key, payee_name, remember
 from ..runtime.state import ResponseStatus
+from ..sorting import GROUPS, save_group
 from ..runtime.llm_loop import summarise_observation_for_llm
 from .overview import dataset_summary, month_overview
 from .tax_api import (
@@ -262,6 +264,8 @@ class _Handler(BaseHTTPRequestHandler):
             return self._upload(url)
         if url.path == "/api/payees":
             return self._payees()
+        if url.path == "/api/categories":
+            return self._categories()
         if url.path == "/api/ask":
             return self._ask()
         if url.path == "/api/tax/sample":
@@ -337,6 +341,25 @@ class _Handler(BaseHTTPRequestHandler):
                     remember(name, kind)
                 self.app.report = with_answers(report)
             except (CLIError, ValueError, OSError) as exc:
+                return self._error(HTTPStatus.INTERNAL_SERVER_ERROR, f"could not save the answer: {exc}")
+            return self._send_json(HTTPStatus.OK, dataset_summary(self.app.report, self.app.source_name))
+
+    def _categories(self) -> None:
+        """Save which group a payee belongs to, or go back to the rules with ``null``."""
+        data = self._read_json()
+        if data is None:
+            return None
+        name, group = data.get("payee"), data.get("group")
+        if not isinstance(name, str) or not (group is None or (isinstance(group, str) and group in GROUPS)):
+            return self._error(HTTPStatus.BAD_REQUEST, "give a payee and one of the known groups")
+        with self.app.lock:
+            report = self.app.report
+            if not report.sorts or payee_key(name) not in {payee_key(payee_name(t)) for t in report.transactions}:
+                return self._error(HTTPStatus.NOT_FOUND, "no such payee to sort in the loaded file")
+            try:
+                save_group(name, group)
+                self.app.report = with_answers(report)
+            except (CLIError, PayeeFileError, ValueError, OSError) as exc:
                 return self._error(HTTPStatus.INTERNAL_SERVER_ERROR, f"could not save the answer: {exc}")
             return self._send_json(HTTPStatus.OK, dataset_summary(self.app.report, self.app.source_name))
 
